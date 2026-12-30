@@ -994,9 +994,15 @@ def get_auditor_health(db: Session, scheduler_running: bool) -> dict:
     db_ok = True
     db_msg = "ok"
     try:
-        res = db.execute(text("PRAGMA quick_check")).scalar_one()
-        db_ok = str(res).lower() == "ok"
-        db_msg = str(res)
+        bind = db.get_bind()
+        if bind is not None and str(bind.url).startswith("sqlite"):
+            res = db.execute(text("PRAGMA quick_check")).scalar_one()
+            db_ok = str(res).lower() == "ok"
+            db_msg = str(res)
+        else:
+            db.execute(text("SELECT 1")).scalar_one()
+            db_ok = True
+            db_msg = "ok (postgresql)"
     except Exception as exc:
         db_ok = False
         db_msg = str(exc)

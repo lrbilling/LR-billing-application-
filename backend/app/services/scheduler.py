@@ -27,9 +27,11 @@ def run_startup_catchup() -> None:
 
 
 def start_scheduler() -> None:
-    """Runs only daily local SQLite backups (no automatic report emailing)."""
+    """Runs daily local SQLite backups when using SQLite (Postgres uses the Part 2 backup script)."""
     global _scheduler
     if not settings.enable_scheduler or _scheduler is not None:
+        return
+    if not settings.database_url.startswith("sqlite"):
         return
 
     scheduler = BackgroundScheduler()

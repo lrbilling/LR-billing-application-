@@ -1,11 +1,11 @@
 from collections.abc import Generator
 from typing import Any
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.config import settings
+from app.config import normalize_sqlalchemy_url, settings
 
 
 class Base(DeclarativeBase):
@@ -21,12 +21,23 @@ def _configure_sqlite_connection(dbapi_connection: Any, _connection_record: Any)
 
 
 def create_db_engine(database_url: str) -> Engine:
-    is_sqlite = database_url.startswith("sqlite")
-    connect_args = {"check_same_thread": False} if is_sqlite else {}
-    eng = create_engine(database_url, connect_args=connect_args, future=True)
+    normalized = normalize_sqlalchemy_url(database_url)
+    is_sqlite = normalized.startswith("sqlite")
     if is_sqlite:
+        eng = create_engine(
+            normalized,
+            connect_args={"check_same_thread": False},
+            future=True,
+        )
         event.listen(eng, "connect", _configure_sqlite_connection)
-    return eng
+        return eng
+    # PostgreSQL (Neon serverless pooled): enable pool_pre_ping for scale-to-zero reconnects
+    return create_engine(
+        normalized,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        future=True,
+    )
 
 
 settings.ensure_sqlite_parent_dir()
@@ -39,8 +50,13 @@ def init_db(target_engine: Engine | None = None) -> None:
     from app.migrations import migrate_sqlite_schema
 
     eng = target_engine or engine
-    Base.metadata.create_all(bind=eng)
-    migrate_sqlite_schema(eng)
+    if str(eng.url).startswith("sqlite"):
+        Base.metadata.create_all(bind=eng)
+        migrate_sqlite_schema(eng)
+    else:
+        # On PostgreSQL/Neon, schema is managed strictly by Alembic migrations.
+        with eng.connect() as conn:
+            conn.execute(text("SELECT 1"))
 
 
 def get_db() -> Generator[Session, None, None]:

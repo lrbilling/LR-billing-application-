@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     )
 
     database_url: str = "sqlite:///./data/hotel_billing.db"
+    direct_database_url: str = ""
+    pg_bin_dir: str = ""
+    local_pg_host: str = "127.0.0.1"
+    local_pg_port: int = 5432
+    local_pg_user: str = "postgres"
+    local_pg_password: str = ""
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     default_tax_rate: str = "5"
 
@@ -145,6 +151,16 @@ class Settings(BaseSettings):
         if self.database_url.startswith("sqlite:///") and not self.database_url.endswith(":memory:"):
             raw_path = self.database_url.removeprefix("sqlite:///")
             Path(raw_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+
+
+def normalize_sqlalchemy_url(url: str) -> str:
+    """Normalizes standard postgresql:// or postgres:// URLs to use psycopg v3 driver."""
+    clean = (url or "").strip()
+    if clean.startswith("postgres://"):
+        return "postgresql+psycopg://" + clean[len("postgres://"):]
+    if clean.startswith("postgresql://"):
+        return "postgresql+psycopg://" + clean[len("postgresql://"):]
+    return clean
 
 
 settings = Settings()

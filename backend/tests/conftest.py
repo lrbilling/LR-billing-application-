@@ -1,5 +1,11 @@
+import os
 from collections.abc import Generator
 from pathlib import Path
+
+# ALWAYS isolate pytest from production Neon PostgreSQL before importing app.*
+os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+os.environ["DIRECT_DATABASE_URL"] = ""
+os.environ["ENABLE_SCHEDULER"] = "false"
 
 import pytest
 from fastapi.testclient import TestClient

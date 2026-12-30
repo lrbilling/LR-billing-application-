@@ -5,6 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
 from sqlalchemy import select
+from sqlalchemy import text
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
@@ -111,8 +112,13 @@ def get_financial_year(target_date: date) -> str:
 def allocate_invoice_number(db: Session, invoice_date: date) -> str:
     """
     Allocates a unique financial-year invoice number (e.g. 2026-2027/851).
-    Checks the permanent used_invoice_numbers table so deleted bookings never recycle numbers.
+    Uses a PostgreSQL transaction-scoped advisory lock + row lock on invoice_sequences
+    and checks the permanent used_invoice_numbers table so numbers never repeat.
     """
+    bind = db.get_bind()
+    if bind is not None and str(bind.url).startswith("postgresql"):
+        db.execute(text("SELECT pg_advisory_xact_lock(74291048322)"))
+
     fy = get_financial_year(invoice_date)
     seq_row = db.get(InvoiceSequence, fy)
     if not seq_row:

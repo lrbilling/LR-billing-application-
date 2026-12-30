@@ -23,6 +23,9 @@ backend/.env.*
 backend/data/
 backend/backups/
 backend/receipts/
+*.sql
+*.sql.tmp
+*.dump
 data/
 card_*.jpg
 card_*.jpeg
@@ -45,3 +48,4 @@ backend/.venv/
 
 # OS
 .DS_Store
+.neon

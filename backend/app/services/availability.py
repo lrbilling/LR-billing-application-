@@ -40,19 +40,25 @@ class AvailabilityConflictError(Exception):
 
 def acquire_sqlite_write_lock(db: Session) -> None:
     """
-    Upgrades SQLite transaction to IMMEDIATE so concurrent requests serialize
-    before checking availability and inserting/updating bookings.
+    Serializes concurrent availability checks and booking/invoice writes on BOTH engines:
+    - SQLite: upgrades transaction to IMMEDIATE.
+    - PostgreSQL: acquires transaction-scoped advisory lock (released on commit/rollback).
     """
     bind = db.get_bind()
-    if bind is None or not str(bind.url).startswith("sqlite"):
+    if bind is None:
         return
-    try:
-        conn = db.connection()
-        if not conn.in_transaction():
-            conn.execute(text("BEGIN IMMEDIATE"))
-    except Exception:
-        # If SQLAlchemy already opened a transaction in test/autobegin mode, proceed safely.
-        pass
+    url_str = str(bind.url)
+    if url_str.startswith("sqlite"):
+        try:
+            conn = db.connection()
+            if not conn.in_transaction():
+                conn.execute(text("BEGIN IMMEDIATE"))
+        except Exception:
+            # If SQLAlchemy already opened a transaction in test/autobegin mode, proceed safely.
+            pass
+    elif url_str.startswith("postgresql"):
+        # Transaction-scoped lock prevents double-booking & overbooking races across concurrent workers.
+        db.execute(text("SELECT pg_advisory_xact_lock(74291048321)"))
 
 
 def iter_stay_nights(check_in_date: date, check_out_date: date) -> list[date]:
