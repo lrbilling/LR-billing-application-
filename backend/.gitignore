@@ -1,0 +1,27 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Databases & backups
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/
+backups/
+
+# Local HTTPS certificates & service account keys
+certs/
+secrets/
+*.pem
+*.key
+*service-account*.json
+*google-credentials*.json
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/

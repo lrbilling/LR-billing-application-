@@ -1,0 +1,47 @@
+# Frontend
+node_modules
+dist
+dist-ssr
+*.local
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Databases & backups
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+backend/data/
+backend/backups/
+backend/receipts/
+data/
+card_*.jpg
+card_*.jpeg
+card_*.png
+
+# Local HTTPS certificates & service account keys
+backend/certs/
+backend/secrets/
+*.pem
+*.key
+*service-account*.json
+*google-credentials*.json
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/.venv/
+.venv/
+
+# OS
+.DS_Store

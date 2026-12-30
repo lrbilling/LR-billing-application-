@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <!-- Rounded black background matching uploaded L. R RESIDENCY logo -->
+  <rect x="0" y="0" width="240" height="240" rx="18" fill="#050505" />
+
+  <!-- Outer antique gold scalloped/filigree frame -->
+  <rect x="12" y="12" width="216" height="216" rx="12" fill="none" stroke="#c9a84c" stroke-width="2" />
+  <rect x="20" y="20" width="200" height="200" rx="8" fill="none" stroke="#b5943c" stroke-width="1.2" stroke-dasharray="3 2.5" />
+  <rect x="26" y="26" width="188" height="188" rx="6" fill="none" stroke="#d4b86a" stroke-width="0.9" />
+
+  <!-- Subtle corner filigree loops -->
+  <g fill="none" stroke="#c9a84c" stroke-width="1.3">
+    <path d="M26 52 C26 36, 36 26, 52 26" />
+    <path d="M214 52 C214 36, 204 26, 188 26" />
+    <path d="M26 188 C26 204, 36 214, 52 214" />
+    <path d="M214 188 C214 204, 204 214, 188 214" />
+    <circle cx="34" cy="34" r="3" fill="#c9a84c" />
+    <circle cx="206" cy="34" r="3" fill="#c9a84c" />
+    <circle cx="34" cy="206" r="3" fill="#c9a84c" />
+    <circle cx="206" cy="206" r="3" fill="#c9a84c" />
+  </g>
+
+  <!-- Central double golden circle -->
+  <circle cx="120" cy="120" r="68" fill="none" stroke="#d4b24e" stroke-width="3.6" />
+  <circle cx="120" cy="120" r="60" fill="none" stroke="#a88632" stroke-width="1.2" />
+
+  <!-- Decorative diamond points on circle -->
+  <g fill="#d4b24e">
+    <polygon points="120,44 124,50 120,56 116,50" />
+    <polygon points="120,184 124,190 120,196 116,190" />
+    <polygon points="44,120 50,116 56,120 50,124" />
+    <polygon points="184,120 190,116 196,120 190,124" />
+  </g>
+
+  <!-- Intertwined classic serif LR monogram -->
+  <g fill="none" stroke="#e2be58" stroke-linecap="round" stroke-linejoin="round">
+    <!-- L -->
+    <path d="M84 82 L84 152 L116 152" stroke-width="9" />
+    <!-- Subtle inner L serif accent -->
+    <path d="M76 82 L92 82" stroke-width="4" />
+    <path d="M116 144 L116 152" stroke-width="4" />
+    <!-- Interlocking R sharing center vertical line -->
+    <path d="M108 82 L108 152" stroke-width="9" />
+    <path d="M108 82 L138 82 C158 82, 160 116, 134 118 L108 118" stroke-width="9" />
+    <path d="M128 118 L156 154" stroke-width="9" />
+    <!-- R serifs -->
+    <path d="M100 82 L114 82" stroke-width="4" />
+    <path d="M100 152 L116 152" stroke-width="4" />
+    <path d="M148 154 L164 154" stroke-width="4" />
+  </g>
+</svg>
