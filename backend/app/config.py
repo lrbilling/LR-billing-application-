@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     local_pg_port: int = 5432
     local_pg_user: str = "postgres"
     local_pg_password: str = ""
+    local_archive_url: str = ""
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     default_tax_rate: str = "5"
 

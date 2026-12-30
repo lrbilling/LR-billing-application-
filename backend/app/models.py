@@ -99,6 +99,7 @@ class RoomMaintenance(Base):
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
 
+
     room: Mapped["Room"] = relationship("Room", back_populates="maintenances")
     expense: Mapped[Optional["Expense"]] = relationship("Expense")
 
@@ -167,6 +168,7 @@ class Booking(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
+
 
     room: Mapped[Optional["Room"]] = relationship("Room", back_populates="bookings")
     guest: Mapped["Guest"] = relationship("Guest", back_populates="bookings")
@@ -390,6 +392,7 @@ class SheetsSyncQueue(Base):
     )
 
 
+
 class MonthlyAuditRun(Base):
     """Tracks sent month-end audit emails so missed runs catch up on next startup without duplicates."""
 
@@ -436,6 +439,7 @@ class AuditorReport(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
+
 
     events: Mapped[list["ReportEvent"]] = relationship(
         "ReportEvent",
@@ -612,6 +616,7 @@ class Expense(Base):
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
 
+
     category: Mapped["ExpenseCategory"] = relationship("ExpenseCategory")
     room: Mapped[Optional["Room"]] = relationship("Room")
     expense_rooms: Mapped[list["ExpenseRoom"]] = relationship(
@@ -734,6 +739,7 @@ class BillingRecord(Base):
     )
 
 
+
 class NonBillingRecord(Base):
     """Separate Admin-only storage table for Non-Bill stays (same amounts, GST ALWAYS 0)."""
 
@@ -770,6 +776,23 @@ class NonBillingRecord(Base):
     payment_status: Mapped[str] = mapped_column(String(16), nullable=False, default="unpaid")
     reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class DataRetentionState(Base):
+    """Tracks the date up to which historical data has been permanently archived & purged from Neon."""
+
+    __tablename__ = "data_retention_state"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default="default")
+    archived_up_to_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    last_purge_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_purge_year: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    last_purge_size_bytes: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    last_purge_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_purge_summary_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )

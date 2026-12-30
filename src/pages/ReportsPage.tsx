@@ -24,9 +24,10 @@ import { DateInput } from '../components/ui/DateInput';
 import { ErrorBanner } from '../components/ui/ErrorBanner';
 import { EmptyState } from '../components/ui/EmptyState';
 import { BillingTracksPanel } from '../components/reports/BillingTracksPanel';
+import { DataRetentionPanel } from '../components/reports/DataRetentionPanel';
 import { ReportsHistoryPanel } from '../components/reports/ReportsHistoryPanel';
 
-type ReportsTabKey = 'billing' | 'track_billing' | 'track_non_bill' | 'history';
+type ReportsTabKey = 'billing' | 'track_billing' | 'track_non_bill' | 'history' | 'retention';
 
 export function ReportsPage() {
   const { isAdmin } = useAuth();
@@ -86,6 +87,7 @@ export function ReportsPage() {
       const data = await api.getReport({ startDate: start, endDate: end });
       setReport(data);
     } catch (err) {
+      setReport(null);
       setError(err instanceof Error ? err.message : 'Unable to generate report.');
     } finally {
       setLoading(false);
@@ -153,6 +155,7 @@ export function ReportsPage() {
               { key: 'track_billing', label: 'Billing (Admin)' },
               { key: 'track_non_bill', label: 'Non-Bill (Admin)' },
               { key: 'history', label: 'History & Timeline' },
+              { key: 'retention', label: 'Data Retention' },
             ] as const
           ).map((tab) => (
             <button
@@ -177,6 +180,8 @@ export function ReportsPage() {
         <BillingTracksPanel track="non_bill" />
       ) : isAdmin && activeTab === 'history' ? (
         <ReportsHistoryPanel />
+      ) : isAdmin && activeTab === 'retention' ? (
+        <DataRetentionPanel />
       ) : (
         <>
       {/* Date Range Filter + Send Email beside From/To */}

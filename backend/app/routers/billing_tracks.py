@@ -8,10 +8,11 @@ API endpoints for viewing, exporting, and emailing:
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,11 @@ from app.services.billing_tracks import (
 )
 from app.services.emailer import EmailServiceError, send_email
 from app.services.notifications import record_notification
+from app.services.retention import (
+    merge_dicts_by_id,
+    open_archive_session,
+    raise_if_archived_for_device,
+)
 
 router = APIRouter(tags=["billing-tracks"])
 
@@ -288,37 +294,95 @@ def send_combined_report_email(
     }
 
 
+def _query_track_with_archive(
+    db: Session,
+    request: Request,
+    track: TrackKind,
+    start_date: Optional[date],
+    end_date: Optional[date],
+) -> dict:
+    need_archive = raise_if_archived_for_device(
+        db,
+        request,
+        start_date=start_date,
+        all_dates_requested=(start_date is None),
+    )
+    neon_data = query_track_records(db, track, start_date=start_date, end_date=end_date)
+    if not need_archive:
+        return neon_data
+
+    arch_session = open_archive_session()
+    if arch_session is None:
+        return neon_data
+    try:
+        arch_data = query_track_records(arch_session, track, start_date=start_date, end_date=end_date)
+    finally:
+        eng = arch_session.get_bind()
+        arch_session.close()
+        eng.dispose()
+
+    merged = merge_dicts_by_id(neon_data["records"], arch_data["records"])
+    merged.sort(key=lambda r: (r["checkInDate"], r["bookingCode"]), reverse=True)
+
+    def _dec_sum(key: str) -> str:
+        total = sum((Decimal(str(r.get(key) or "0")) for r in merged), Decimal("0.00"))
+        return f"{total:.2f}"
+
+    return {
+        "track": track,
+        "startDate": start_date.isoformat() if start_date else None,
+        "endDate": end_date.isoformat() if end_date else None,
+        "count": len(merged),
+        "records": merged,
+        "totals": {
+            "roomSubtotal": _dec_sum("roomSubtotal"),
+            "extraCharges": _dec_sum("extraCharges"),
+            "discount": _dec_sum("discount"),
+            "taxableAmount": _dec_sum("taxableAmount"),
+            "cgstAmount": _dec_sum("cgstAmount"),
+            "sgstAmount": _dec_sum("sgstAmount"),
+            "taxAmount": _dec_sum("taxAmount"),
+            "totalAmount": _dec_sum("totalAmount"),
+            "amountReceived": _dec_sum("amountReceived"),
+            "balance": _dec_sum("balance"),
+        },
+    }
+
+
 @router.get("/api/admin/billing-records")
 def get_billing_records(
+    request: Request,
     startDate: Optional[date] = Query(default=None),
     endDate: Optional[date] = Query(default=None),
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
     _validate_range(startDate, endDate)
-    return query_track_records(db, "billing", start_date=startDate, end_date=endDate)
+    return _query_track_with_archive(db, request, "billing", startDate, endDate)
 
 
 @router.get("/api/admin/non-billing-records")
 def get_non_billing_records(
+    request: Request,
     startDate: Optional[date] = Query(default=None),
     endDate: Optional[date] = Query(default=None),
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
     _validate_range(startDate, endDate)
-    return query_track_records(db, "non_bill", start_date=startDate, end_date=endDate)
+    return _query_track_with_archive(db, request, "non_bill", startDate, endDate)
 
 
 @router.get("/api/admin/billing-records/export")
 def export_billing_records(
+    request: Request,
     startDate: Optional[date] = Query(default=None),
     endDate: Optional[date] = Query(default=None),
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> Response:
     _validate_range(startDate, endDate)
-    data = query_track_records(db, "billing", start_date=startDate, end_date=endDate)
+    data = _query_track_with_archive(db, request, "billing", startDate, endDate)
     xlsx_bytes = generate_track_xlsx(data)
     filename = (
         f"billing-{startDate.isoformat()}_to_{endDate.isoformat()}.xlsx"
@@ -334,13 +398,14 @@ def export_billing_records(
 
 @router.get("/api/admin/non-billing-records/export")
 def export_non_billing_records(
+    request: Request,
     startDate: Optional[date] = Query(default=None),
     endDate: Optional[date] = Query(default=None),
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> Response:
     _validate_range(startDate, endDate)
-    data = query_track_records(db, "non_bill", start_date=startDate, end_date=endDate)
+    data = _query_track_with_archive(db, request, "non_bill", startDate, endDate)
     xlsx_bytes = generate_track_xlsx(data)
     filename = (
         f"non-billing-{startDate.isoformat()}_to_{endDate.isoformat()}.xlsx"

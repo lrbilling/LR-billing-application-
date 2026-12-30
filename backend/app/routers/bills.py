@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -43,6 +43,7 @@ from app.services.billing import (
 from app.services.billing_tracks import is_non_bill_type, sync_booking_track_record
 from app.services.money import paise_to_rupees, rupees_to_paise
 from app.services.notifications import record_notification
+from app.services.retention import raise_if_archived_for_device
 
 router = APIRouter(tags=["billing"])
 
@@ -415,6 +416,7 @@ def get_dashboard(
 
 @router.get("/api/dashboard/analytics", response_model=AnalyticsOut)
 def get_dashboard_analytics(
+    request: Request,
     start_date: date | None = Query(default=None, alias="startDate"),
     end_date: date | None = Query(default=None, alias="endDate"),
     _admin: User = Depends(require_admin),
@@ -422,6 +424,8 @@ def get_dashboard_analytics(
 ) -> AnalyticsOut:
     today = date.today()
     resolved_end = end_date or today
+    resolved_start = start_date or (resolved_end - timedelta(days=180))
+    raise_if_archived_for_device(db, request, start_date=resolved_start)
     resolved_start = start_date or (resolved_end - timedelta(days=180))
     if resolved_end < resolved_start:
         raise HTTPException(

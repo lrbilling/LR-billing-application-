@@ -12,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select
@@ -32,6 +32,7 @@ from app.models import (
 from app.services.audit import write_audit_log
 from app.services.expenses_export import build_expense_summary, generate_expenses_xlsx
 from app.services.money import paise_to_rupees, rupees_to_paise
+from app.services.retention import raise_if_archived_for_device
 
 router = APIRouter(prefix="/api/expenses", tags=["expenses"])
 
@@ -586,6 +587,7 @@ def export_expenses_excel(
 
 @router.get("")
 def list_expenses(
+    request: Request,
     startDate: Optional[date] = Query(default=None),
     endDate: Optional[date] = Query(default=None),
     year: Optional[int] = Query(default=None, ge=2000, le=2100),
@@ -599,6 +601,7 @@ def list_expenses(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict]:
+    raise_if_archived_for_device(db, request, start_date=startDate, year=year)
     rows = _query_filtered_expenses(
         db,
         current_user=current_user,

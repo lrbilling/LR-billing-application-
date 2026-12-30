@@ -1,0 +1,54 @@
+name: Daily Neon Backup to Google Drive
+
+on:
+  schedule:
+    # Daily at 10:00 AM IST (04:30 UTC)
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even if a backup already exists today (IST)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: neon-gdrive-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PostgreSQL 18 client (pg_dump)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common ca-certificates curl
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-18
+          pg_dump --version
+
+      - name: Dump, compress, encrypt, and upload to Google Drive
+        env:
+          DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          GDRIVE_FOLDER_NAME: "LR-Residency-Backups"
+          BACKUP_KEEP: "14"
+          FORCE_BACKUP: ${{ github.event_name == 'workflow_dispatch' && inputs.force || 'false' }}
+        run: |
+          python3 backend/scripts/backup_neon_to_gdrive.py

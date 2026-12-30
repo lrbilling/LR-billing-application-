@@ -46,6 +46,7 @@ export function BillingTracksPanel({ track }: { track: TrackKind }) {
       const res = await billingTracksApi.getRecords(track, startDate, endDate);
       setData(res);
     } catch (err) {
+      setData(null);
       setError(err instanceof Error ? err.message : 'Unable to load records.');
     } finally {
       setLoading(false);
