@@ -4,7 +4,7 @@ Your backups run automatically in **GitHub Actions** every day at **10:00 AM IST
 
 - **Folder created in Google Drive:** `LR-Residency-Backups`
 - **Format:** `lr_residency_YYYY-MM-DD_HHMMSS.sql.gz.enc` (gzip-compressed + AES-256-CBC PBKDF2 encrypted)
-- **Retention:** Keeps the **last 14 daily backups + the first backup of each month** (deletes older ones **only after** the new upload is verified)
+- **Retention:** Keeps **every daily backup forever** (`BACKUP_KEEP: "0"` — never deletes old backups from Google Drive)
 - **Privacy scope:** Uses `drive.file`, so the script can **only** access the folder and backup files it creates — never your emails or other Drive files.
 
 ---

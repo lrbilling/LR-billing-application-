@@ -48,7 +48,7 @@ jobs:
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
           GDRIVE_FOLDER_NAME: "LR-Residency-Backups"
-          BACKUP_KEEP: "14"
+          BACKUP_KEEP: "0"
           FORCE_BACKUP: ${{ github.event_name == 'workflow_dispatch' && inputs.force || 'false' }}
         run: |
           python3 backend/scripts/backup_neon_to_gdrive.py

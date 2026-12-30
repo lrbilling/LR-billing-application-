@@ -37,6 +37,9 @@ def test_drive_retention_keeps_last_14_and_first_of_each_month() -> None:
     assert "lr_residency_2026-11-15_100000.sql.gz.enc" in to_prune
     assert len(to_prune) == 6
 
+    # keep=0 disables pruning completely (keep forever in Google Drive)
+    assert gdrive.select_drive_backups_to_prune(files, keep=0) == []
+
 
 def test_has_todays_backup_detects_matching_ist_date() -> None:
     files = [

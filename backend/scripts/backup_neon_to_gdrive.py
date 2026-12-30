@@ -104,6 +104,8 @@ def select_drive_backups_to_prune(files: list[dict[str, Any]], keep: int = DEFAU
     - Always keep the FIRST (earliest timestamp) backup file of each calendar month.
     - Ignores any unrelated files in the Drive folder.
     """
+    if keep <= 0:
+        return []
     matched: list[tuple[str, str, dict[str, Any]]] = []
     for item in files:
         name = str(item.get("name") or "")
@@ -359,7 +361,7 @@ def main() -> int:
     enc_key = (os.environ.get("BACKUP_ENCRYPTION_KEY") or "").strip()
     folder_name = (os.environ.get("GDRIVE_FOLDER_NAME") or DEFAULT_FOLDER_NAME).strip()
     folder_id_env = (os.environ.get("GDRIVE_FOLDER_ID") or "").strip()
-    keep_count = max(1, int((os.environ.get("BACKUP_KEEP") or str(DEFAULT_KEEP)).strip()))
+    keep_count = int((os.environ.get("BACKUP_KEEP") or "0").strip())
     force = (os.environ.get("FORCE_BACKUP") or "").strip().lower() in ("1", "true", "yes")
 
     secrets = [direct_url, client_id, client_secret, refresh_token, enc_key]
@@ -464,14 +466,18 @@ def main() -> int:
                 secrets,
             )
 
-        # Prune ONLY AFTER upload & size verification succeeded
-        refreshed_files = list_folder_backups(access_token, folder_id)
-        to_prune = select_drive_backups_to_prune(refreshed_files, keep=keep_count)
-        for stale in to_prune:
-            stale_id = str(stale["id"])
-            stale_name = str(stale["name"])
-            delete_drive_file(access_token, stale_id)
-            _log("INFO", f"Pruned old Drive backup: {stale_name}", secrets)
+        # Prune ONLY when BACKUP_KEEP > 0 AND upload & size verification succeeded.
+        # BACKUP_KEEP=0 keeps EVERY backup forever in Google Drive.
+        if keep_count > 0:
+            refreshed_files = list_folder_backups(access_token, folder_id)
+            to_prune = select_drive_backups_to_prune(refreshed_files, keep=keep_count)
+            for stale in to_prune:
+                stale_id = str(stale["id"])
+                stale_name = str(stale["name"])
+                delete_drive_file(access_token, stale_id)
+                _log("INFO", f"Pruned old Drive backup: {stale_name}", secrets)
+        else:
+            _log("INFO", "Retention: keeping all Drive backups forever (BACKUP_KEEP=0).", secrets)
 
         _log("SUCCEEDED", f"Daily encrypted Google Drive backup completed: {remote_name}", secrets)
         return 0
