@@ -75,3 +75,13 @@ def test_scrub_removes_secrets() -> None:
     assert "secret_token_xyz123" not in scrubbed
     assert "pw999" not in scrubbed
     assert "***" in scrubbed
+
+
+def test_backup_folder_path_year_month_week() -> None:
+    from datetime import datetime
+
+    assert gdrive.backup_folder_path(datetime(2026, 12, 31, 10, 0)) == ("2026", "12-December", "Week-5")
+    assert gdrive.backup_folder_path(datetime(2027, 1, 1, 10, 0)) == ("2027", "01-January", "Week-1")
+    assert gdrive.backup_folder_path(datetime(2027, 1, 7, 10, 0)) == ("2027", "01-January", "Week-1")
+    assert gdrive.backup_folder_path(datetime(2027, 1, 8, 10, 0)) == ("2027", "01-January", "Week-2")
+    assert gdrive.backup_folder_path(datetime(2027, 1, 22, 10, 0)) == ("2027", "01-January", "Week-4")

@@ -233,9 +233,24 @@ def get_access_token(client_id: str, client_secret: str, refresh_token: str) -> 
     return token
 
 
-def find_or_create_folder(access_token: str, folder_name: str) -> str:
+def backup_folder_path(dt: datetime) -> tuple[str, str, str]:
+    """Returns (Year, MM-MonthName, Week-N) folder names for neat Drive organization."""
+    year_name = dt.strftime("%Y")
+    month_name = f"{dt.strftime('%m')}-{dt.strftime('%B')}"
+    week_num = (dt.day - 1) // 7 + 1  # Days 1-7: Week-1, 8-14: Week-2, ..., 29-31: Week-5
+    return year_name, month_name, f"Week-{week_num}"
+
+
+def find_or_create_folder(
+    access_token: str,
+    folder_name: str,
+    parent_id: Optional[str] = None,
+) -> str:
     safe_name = folder_name.replace("'", "\\'")
-    q = f"mimeType='{FOLDER_MIME}' and name='{safe_name}' and trashed=false"
+    parts = [f"mimeType='{FOLDER_MIME}'", f"name='{safe_name}'", "trashed=false"]
+    if parent_id:
+        parts.append(f"'{parent_id}' in parents")
+    q = " and ".join(parts)
     params = urllib.parse.urlencode({"q": q, "fields": "files(id,name)", "pageSize": 10})
     req = urllib.request.Request(
         f"{DRIVE_API_BASE}/files?{params}",
@@ -246,7 +261,10 @@ def find_or_create_folder(access_token: str, folder_name: str) -> str:
     if found:
         return str(found[0]["id"])
 
-    meta = json.dumps({"name": folder_name, "mimeType": FOLDER_MIME}).encode("utf-8")
+    body_dict: dict[str, Any] = {"name": folder_name, "mimeType": FOLDER_MIME}
+    if parent_id:
+        body_dict["parents"] = [parent_id]
+    meta = json.dumps(body_dict).encode("utf-8")
     create_req = urllib.request.Request(
         f"{DRIVE_API_BASE}/files?fields=id,name",
         data=meta,
@@ -259,7 +277,7 @@ def find_or_create_folder(access_token: str, folder_name: str) -> str:
     created = _http_json(create_req)
     fid = str(created.get("id") or "")
     if not fid:
-        raise CloudBackupError("Failed to create Google Drive backup folder.")
+        raise CloudBackupError(f"Failed to create Google Drive folder '{folder_name}'.")
     return fid
 
 
@@ -393,12 +411,20 @@ def main() -> int:
         access_token = get_access_token(client_id, client_secret, refresh_token)
         secrets.append(access_token)
 
-        folder_id = folder_id_env or find_or_create_folder(access_token, folder_name)
-        _log("INFO", f"Using Google Drive folder '{folder_name}' (id={folder_id}).", secrets)
-
-        existing_files = list_folder_backups(access_token, folder_id)
+        root_folder_id = folder_id_env or find_or_create_folder(access_token, folder_name)
         now_ist = _now_ist()
         today_str = now_ist.strftime("%Y-%m-%d")
+        year_name, month_name, week_name = backup_folder_path(now_ist)
+        year_folder_id = find_or_create_folder(access_token, year_name, parent_id=root_folder_id)
+        month_folder_id = find_or_create_folder(access_token, month_name, parent_id=year_folder_id)
+        folder_id = find_or_create_folder(access_token, week_name, parent_id=month_folder_id)
+        _log(
+            "INFO",
+            f"Using Drive path '{folder_name}/{year_name}/{month_name}/{week_name}' (id={folder_id}).",
+            secrets,
+        )
+
+        existing_files = list_folder_backups(access_token, folder_id)
 
         if not force:
             todays = has_todays_backup(existing_files, today_str)

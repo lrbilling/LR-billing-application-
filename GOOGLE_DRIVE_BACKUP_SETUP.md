@@ -2,7 +2,7 @@
 
 Your backups run automatically in **GitHub Actions** every day at **10:00 AM IST** (`04:30 UTC`), even when all laptops/PCs are turned off. Nothing is stored on Render's temporary disk, and no backup files ever touch Git.
 
-- **Folder created in Google Drive:** `LR-Residency-Backups`
+- **Folder structure in Google Drive:** `LR-Residency-Backups / <Year> / <MM-Month> / <Week-N> /` *(auto-created, e.g. `2026/12-December/Week-5/` and `2027/01-January/Week-1/`)*
 - **Format:** `lr_residency_YYYY-MM-DD_HHMMSS.sql.gz.enc` (gzip-compressed + AES-256-CBC PBKDF2 encrypted)
 - **Retention:** Keeps **every daily backup forever** (`BACKUP_KEEP: "0"` — never deletes old backups from Google Drive)
 - **Privacy scope:** Uses `drive.file`, so the script can **only** access the folder and backup files it creates — never your emails or other Drive files.
