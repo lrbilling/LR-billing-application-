@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import SessionLocal, engine, init_db
-from app.routers import auditor, auth, billing_tracks, bills, bookings, expenses, guests, id_autofill, notifications, reports, retention, rooms
+from app.routers import analytics, auditor, auth, billing_tracks, bills, bookings, expenses, guests, id_autofill, notifications, reports, retention, rooms
 from app.services.auth import seed_default_users
 from app.services.billing import ensure_default_settings
 from app.services.billing_tracks import backfill_all_billing_tracks
@@ -64,4 +64,5 @@ app.include_router(auditor.router)
 app.include_router(expenses.router)
 app.include_router(notifications.router)
 app.include_router(retention.router)
+app.include_router(analytics.router)
 app.include_router(id_autofill.router)

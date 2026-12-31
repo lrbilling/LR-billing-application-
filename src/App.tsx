@@ -12,6 +12,7 @@ import { BillPage } from './pages/BillPage';
 import { InvoicePage } from './pages/InvoicePage';
 import { ExpensesPage } from './pages/ExpensesPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { AnalyticsPage } from './pages/AnalyticsPage';
 
 export function App() {
   return (
@@ -36,6 +37,7 @@ export function App() {
                 <Route path="/bookings/:bookingId/invoice" element={<InvoicePage />} />
                 <Route path="/expenses" element={<ExpensesPage />} />
                 <Route path="/reports" element={<ReportsPage />} />
+                <Route path="/analytics" element={<AnalyticsPage />} />
               </Route>
             </Route>
 

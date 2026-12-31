@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
+  BarChart3,
   BedDouble,
   CalendarArrowDown,
   CalendarCheck,
@@ -21,12 +22,13 @@ import { Badge } from '../ui/Badge';
 import { NotificationBell } from './NotificationBell';
 
 const navItems = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/front-desk', label: 'Front Desk', icon: CalendarArrowDown },
-  { to: '/rooms', label: 'Rooms', icon: BedDouble },
-  { to: '/bookings', label: 'Bookings', icon: CalendarCheck },
-  { to: '/expenses', label: 'Expenses', icon: Wallet },
-  { to: '/reports', label: 'Reports', icon: FileBarChart2 },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, adminOnly: false },
+  { to: '/front-desk', label: 'Front Desk', icon: CalendarArrowDown, adminOnly: false },
+  { to: '/rooms', label: 'Rooms', icon: BedDouble, adminOnly: false },
+  { to: '/bookings', label: 'Bookings', icon: CalendarCheck, adminOnly: false },
+  { to: '/expenses', label: 'Expenses', icon: Wallet, adminOnly: false },
+  { to: '/reports', label: 'Reports', icon: FileBarChart2, adminOnly: false },
+  { to: '/analytics', label: 'Analytics', icon: BarChart3, adminOnly: true },
 ];
 
 export function AppShell() {
@@ -81,7 +83,9 @@ export function AppShell() {
         </div>
 
         <nav className="flex-1 space-y-1 p-3" aria-label="Main navigation">
-          {navItems.map(({ to, label, icon: Icon }) => (
+          {navItems
+            .filter((item) => !item.adminOnly || isAdmin)
+            .map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
