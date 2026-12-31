@@ -23,17 +23,17 @@ import { Button } from '../components/ui/Button';
 import { DateInput } from '../components/ui/DateInput';
 import { ErrorBanner } from '../components/ui/ErrorBanner';
 import { EmptyState } from '../components/ui/EmptyState';
-import { BillingTracksPanel } from '../components/reports/BillingTracksPanel';
+import { AuditReportPanel } from '../components/reports/AuditReportPanel';
 import { DataRetentionPanel } from '../components/reports/DataRetentionPanel';
 import { ReportsHistoryPanel } from '../components/reports/ReportsHistoryPanel';
 
-type ReportsTabKey = 'billing' | 'track_billing' | 'track_non_bill' | 'history' | 'retention';
+type ReportsTabKey = 'admin_report' | 'audit_report' | 'history' | 'retention';
 
 export function ReportsPage() {
   const { isAdmin } = useAuth();
   const { showToast } = useToast();
   const today = getTodayISO();
-  const [activeTab, setActiveTab] = useState<ReportsTabKey>('billing');
+  const [activeTab, setActiveTab] = useState<ReportsTabKey>('admin_report');
 
   const [startDate, setStartDate] = useState(getMonthStartISO(today));
   const [endDate, setEndDate] = useState(addDaysISO(today, 7));
@@ -135,7 +135,7 @@ export function ReportsPage() {
           </p>
         </div>
 
-        {activeTab === 'billing' && (
+        {activeTab === 'admin_report' && (
           <Button
             onClick={handleExport}
             disabled={!report || report.bills.length === 0 || loading}
@@ -146,14 +146,13 @@ export function ReportsPage() {
         )}
       </div>
 
-      {/* Tabs (Admin-only separate views + history) */}
+      {/* Tabs (Admin-only simplified views + history + retention) */}
       {isAdmin && (
         <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
           {(
             [
-              { key: 'billing', label: 'Billing Report' },
-              { key: 'track_billing', label: 'Billing (Admin)' },
-              { key: 'track_non_bill', label: 'Non-Bill (Admin)' },
+              { key: 'admin_report', label: 'Admin Report' },
+              { key: 'audit_report', label: 'Audit Report' },
               { key: 'history', label: 'History & Timeline' },
               { key: 'retention', label: 'Data Retention' },
             ] as const
@@ -174,10 +173,8 @@ export function ReportsPage() {
         </div>
       )}
 
-      {isAdmin && activeTab === 'track_billing' ? (
-        <BillingTracksPanel track="billing" />
-      ) : isAdmin && activeTab === 'track_non_bill' ? (
-        <BillingTracksPanel track="non_bill" />
+      {isAdmin && activeTab === 'audit_report' ? (
+        <AuditReportPanel />
       ) : isAdmin && activeTab === 'history' ? (
         <ReportsHistoryPanel />
       ) : isAdmin && activeTab === 'retention' ? (
@@ -337,7 +334,8 @@ export function ReportsPage() {
                         <th className="px-4 py-3.5">Stay Dates</th>
                         <th className="px-3 py-3.5 text-right">Room</th>
                         <th className="px-3 py-3.5 text-right">Extras</th>
-                        <th className="px-3 py-3.5 text-right">GST</th>
+                        <th className="px-3 py-3.5 text-right">GST %</th>
+                        <th className="px-3 py-3.5 text-right">Incl. GST Amt</th>
                         <th className="px-4 py-3.5 text-right">Total</th>
                         <th className="px-4 py-3.5">Status</th>
                       </tr>
@@ -379,6 +377,9 @@ export function ReportsPage() {
                             {formatINR(bill.extraChargesTotal)}
                           </td>
                           <td className="px-3 py-3.5 text-right tabular-nums text-slate-700">
+                            {bill.taxRate}%
+                          </td>
+                          <td className="px-3 py-3.5 text-right tabular-nums text-slate-700">
                             {formatINR(bill.taxAmount)}
                           </td>
                           <td className="px-4 py-3.5 text-right font-semibold tabular-nums text-slate-900">
@@ -403,6 +404,7 @@ export function ReportsPage() {
                         <td className="px-3 py-3.5 text-right tabular-nums">
                           {formatINR(report.totalExtraCharges)}
                         </td>
+                        <td className="px-3 py-3.5 text-right tabular-nums text-slate-400">—</td>
                         <td className="px-3 py-3.5 text-right tabular-nums">
                           {formatINR(report.totalTax)}
                         </td>
