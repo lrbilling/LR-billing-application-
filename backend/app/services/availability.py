@@ -370,6 +370,7 @@ def compute_min_availability_for_range(
                 "minAvailable": 0,
                 "maxOccupied": 0,
                 "maxReserved": 0,
+                "maxMaintenance": 0,
             }
             for rtype, tot in totals.items()
         ]
@@ -388,6 +389,7 @@ def compute_min_availability_for_range(
                     "minAvailable": item["available"],
                     "maxOccupied": item["occupied"],
                     "maxReserved": item["reserved"],
+                    "maxMaintenance": item.get("maintenance", 0),
                 }
             else:
                 summary_map[rt]["minAvailable"] = min(
@@ -398,6 +400,9 @@ def compute_min_availability_for_range(
                 )
                 summary_map[rt]["maxReserved"] = max(
                     summary_map[rt]["maxReserved"], item["reserved"]
+                )
+                summary_map[rt]["maxMaintenance"] = max(
+                    summary_map[rt]["maxMaintenance"], item.get("maintenance", 0)
                 )
 
     return list(summary_map.values())

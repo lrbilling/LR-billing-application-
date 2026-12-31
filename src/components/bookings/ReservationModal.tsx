@@ -403,11 +403,20 @@ export function ReservationModal({
                 >
                   <div>
                     <p className="text-sm font-semibold text-slate-900">{rt}</p>
-                    {avail && nights > 0 && (
-                      <p className={`text-[11px] tabular-nums ${isOver ? 'font-semibold text-rose-700' : 'text-slate-500'}`}>
-                        {avail.minAvailable} / {avail.total} free
-                      </p>
-                    )}
+                    {avail && nights > 0 && (() => {
+                      const reasons: string[] = [];
+                      if (avail.maxOccupied > 0) reasons.push(`${avail.maxOccupied} occ`);
+                      if (avail.maxReserved > 0) reasons.push(`${avail.maxReserved} res`);
+                      if ((avail.maxMaintenance ?? 0) > 0) {
+                        reasons.push(`${avail.maxMaintenance} maint.`);
+                      }
+                      return (
+                        <p className={`text-[11px] tabular-nums ${isOver ? 'font-semibold text-rose-700' : 'text-slate-500'}`}>
+                          {avail.minAvailable} / {avail.total} free
+                          {reasons.length > 0 ? ` (${reasons.join(' · ')})` : ''}
+                        </p>
+                      );
+                    })()}
                   </div>
                   <input
                     type="number"

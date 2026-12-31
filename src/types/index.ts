@@ -228,6 +228,7 @@ export interface RangeRoomTypeAvailability {
   minAvailable: number;
   maxOccupied: number;
   maxReserved: number;
+  maxMaintenance?: number;
 }
 
 export interface RangeAvailability {
