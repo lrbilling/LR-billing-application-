@@ -42,9 +42,6 @@ export function exportReportToExcel(report: ReportResult): void {
     'CGST (INR)': bill.cgstAmount,
     'SGST (INR)': bill.sgstAmount,
     'Total Amount (INR)': bill.totalAmount,
-    'Received (INR)': bill.amountReceived,
-    'Balance (INR)': bill.balance,
-    Status: bill.paymentStatus === 'paid' ? 'Paid' : 'Unpaid',
   }));
 
   billRows.push({
@@ -73,9 +70,6 @@ export function exportReportToExcel(report: ReportResult): void {
     'CGST (INR)': report.bills.reduce((s, b) => s + b.cgstAmount, 0),
     'SGST (INR)': report.bills.reduce((s, b) => s + b.sgstAmount, 0),
     'Total Amount (INR)': report.grandTotal,
-    'Received (INR)': report.paidTotal,
-    'Balance (INR)': report.unpaidTotal,
-    Status: '',
   });
 
   const billsSheet = XLSX.utils.json_to_sheet(billRows);
@@ -90,8 +84,6 @@ export function exportReportToExcel(report: ReportResult): void {
     { Metric: 'Discounts (INR)', Value: report.totalDiscounts },
     { Metric: 'GST Included (INR)', Value: report.totalTax },
     { Metric: 'Grand Total (INR)', Value: report.grandTotal },
-    { Metric: 'Paid Total (INR)', Value: report.paidTotal },
-    { Metric: 'Unpaid Total (INR)', Value: report.unpaidTotal },
   ]);
   summarySheet['!cols'] = [{ wch: 24 }, { wch: 20 }];
 

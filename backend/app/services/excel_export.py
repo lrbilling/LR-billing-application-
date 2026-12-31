@@ -49,9 +49,6 @@ def generate_report_xlsx(report: ReportResultOut) -> bytes:
         "CGST (INR)",
         "SGST (INR)",
         "Total Amount (INR)",
-        "Received (INR)",
-        "Balance (INR)",
-        "Status",
     ]
     ws.append(headers)
 
@@ -62,7 +59,7 @@ def generate_report_xlsx(report: ReportResultOut) -> bytes:
         cell.fill = header_fill
         cell.alignment = Alignment(horizontal="center", vertical="center")
 
-    money_cols = {16, 17, 18, 19, 20, 22, 23, 24, 25, 26, 27}
+    money_cols = {16, 17, 18, 19, 20, 22, 23, 24, 25}
 
     for bill in report.bills:
         source_display = (
@@ -97,9 +94,6 @@ def generate_report_xlsx(report: ReportResultOut) -> bytes:
                 _dec_val(bill.cgst_amount),
                 _dec_val(bill.sgst_amount),
                 _dec_val(bill.total_amount),
-                _dec_val(bill.amount_received),
-                _dec_val(bill.balance),
-                "Paid" if bill.payment_status == "paid" else "Unpaid",
             ]
         )
 
@@ -136,9 +130,6 @@ def generate_report_xlsx(report: ReportResultOut) -> bytes:
             total_cgst,
             total_sgst,
             _dec_val(report.grand_total),
-            _dec_val(report.paid_total),
-            _dec_val(report.unpaid_total),
-            "",
         ]
     )
 
@@ -157,7 +148,7 @@ def generate_report_xlsx(report: ReportResultOut) -> bytes:
     widths = [
         16, 13, 13, 12, 18, 22, 15, 9, 9, 11,
         13, 12, 13, 12, 8, 16, 17, 17, 14, 17,
-        12, 13, 13, 14, 17, 15, 14, 10,
+        12, 16, 13, 13, 17,
     ]
     for idx, width in enumerate(widths, start=1):
         ws.column_dimensions[ws.cell(row=1, column=idx).column_letter].width = width
@@ -179,8 +170,6 @@ def generate_report_xlsx(report: ReportResultOut) -> bytes:
         ("Discounts (INR)", report.total_discounts),
         ("Total GST Included (INR)", report.total_tax),
         ("Grand Total (INR)", report.grand_total),
-        ("Collected / Paid (INR)", report.paid_total),
-        ("Pending / Unpaid (INR)", report.unpaid_total),
     ]
     for label, value in summary_rows:
         summary_ws.append([label, value])

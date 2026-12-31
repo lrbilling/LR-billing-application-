@@ -314,9 +314,6 @@ def generate_track_xlsx(data: dict) -> bytes:
         "CGST (INR)",
         "SGST (INR)",
         "Total (INR)",
-        "Received (INR)",
-        "Balance (INR)",
-        "Payment Status",
     ]
     if is_non_bill:
         headers.append("Reason / Notes")
@@ -347,9 +344,6 @@ def generate_track_xlsx(data: dict) -> bytes:
             Decimal(rec["cgstAmount"]),
             Decimal(rec["sgstAmount"]),
             Decimal(rec["totalAmount"]),
-            Decimal(rec["amountReceived"]),
-            Decimal(rec["balance"]),
-            rec["paymentStatus"],
         ]
         if is_non_bill:
             row_vals.append(rec.get("reason") or "")
@@ -376,9 +370,6 @@ def generate_track_xlsx(data: dict) -> bytes:
         Decimal(totals["cgstAmount"]),
         Decimal(totals["sgstAmount"]),
         Decimal(totals["totalAmount"]),
-        Decimal(totals["amountReceived"]),
-        Decimal(totals["balance"]),
-        "",
     ]
     if is_non_bill:
         tot_row.append("")
