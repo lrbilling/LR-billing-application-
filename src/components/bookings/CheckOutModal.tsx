@@ -174,7 +174,11 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
       .then((res) => {
         if (!active) return;
         setExtendAvail(res);
-        setSelectedExtendRoomIds(res.sameRoomsAvailable ? booking.roomIds : []);
+        // Smart pre-selection: keep EVERY currently assigned room that IS available!
+        const keepIds = res.assignedRooms
+          .filter((r) => r.available !== false)
+          .map((r) => r.id);
+        setSelectedExtendRoomIds(res.sameRoomsAvailable ? booking.roomIds : keepIds);
       })
       .catch((err) => {
         if (!active) return;
@@ -550,34 +554,62 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                   )}
                 </div>
 
-                {extendAvail.extraNights > 0 && extendAvail.byType.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-0.5 tabular-nums">
-                    {extendAvail.byType.map((m) => (
-                      <span
-                        key={m.roomType}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700"
-                      >
-                        <strong className="text-slate-900">{m.roomType}:</strong>
-                        {m.selectableCount} bookable · {m.totalFree} free
-                        {m.heldForReservations > 0 ? ` · ${m.heldForReservations} reserved` : ''}
-                        {(m.maintenanceCount ?? 0) > 0 ? ` · ${m.maintenanceCount} maint.` : ''}
-                      </span>
-                    ))}
+                {extendAvail.extraNights > 0 && extendAvail.assignedRooms.length > 0 && (
+                  <div className="space-y-1.5 border-t border-black/10 pt-2">
+                    <p className="text-[11px] font-semibold text-slate-700">
+                      Current rooms status for extended dates:
+                    </p>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {extendAvail.assignedRooms.map((ar) => {
+                        const ok = ar.available !== false;
+                        return (
+                          <div
+                            key={ar.id}
+                            className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                              ok
+                                ? 'border-emerald-300 bg-white text-emerald-900'
+                                : 'border-rose-300 bg-white text-rose-900'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold tabular-nums">
+                                Room {ar.number}{' '}
+                                <span className="font-normal text-slate-500">({ar.type})</span>
+                              </p>
+                              {!ok && ar.conflictMessage && (
+                                <p className="text-[10px] leading-snug text-rose-700">
+                                  {ar.conflictMessage}
+                                </p>
+                              )}
+                            </div>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                ok
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
+                              {ok ? 'Available' : 'Unavailable'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
                 {extendAvail.extraNights > 0 && (
-                  <div className="space-y-1.5 border-t border-black/10 pt-2">
+                  <div className="space-y-2 border-t border-black/10 pt-2">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-700">
                       <span className="flex items-center gap-1.5">
                         <BedDouble className="h-3.5 w-3.5" />
-                        {extendAvail.sameRoomsAvailable
-                          ? `Available rooms on extended dates (${extendAvail.freeRooms.length}) — click to switch if needed`
-                          : `Move guest to another available room (select ${requiredRoomCount}):`}
+                        <span>
+                          Select rooms for extended stay ({selectedExtendRoomIds.length} / {requiredRoomCount} selected)
+                        </span>
                       </span>
                       {isSwitchingRooms && selectedRoomNumbersLabel && (
                         <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                          Moving: {booking.roomNumber} → {selectedRoomNumbersLabel}
+                          {booking.roomNumber} → {selectedRoomNumbersLabel}
                         </span>
                       )}
                     </div>
@@ -586,45 +618,95 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                         No rooms are free for these extended dates. Please check out the guest instead.
                       </p>
                     ) : (
-                      <div className="flex flex-wrap gap-1.5">
-                        {extendAvail.freeRooms.map((r) => {
-                          const isCurrent = booking.roomIds.includes(r.id);
-                          const isSelected = selectedExtendRoomIds.includes(r.id);
-                          const meta = extendAvail.byType.find((m) => m.roomType === r.type);
-                          const typeBlocked =
-                            !isCurrent &&
-                            meta !== undefined &&
-                            meta.selectableCount === 0;
+                      <div className="space-y-2">
+                        {Array.from(
+                          new Set([
+                            ...extendAvail.byType.map((m) => m.roomType),
+                            ...extendAvail.freeRooms.map((r) => r.type),
+                          ]),
+                        ).map((roomType) => {
+                          const roomsOfType = extendAvail.freeRooms.filter(
+                            (r) => r.type === roomType,
+                          );
+                          const meta = extendAvail.byType.find((m) => m.roomType === roomType);
+                          const selectedOfType = extendAvail.freeRooms.filter(
+                            (r) =>
+                              r.type === roomType && selectedExtendRoomIds.includes(r.id),
+                          ).length;
+                          const selectableLimit = meta?.selectableCount ?? roomsOfType.length;
                           return (
-                            <button
-                              key={r.id}
-                              type="button"
-                              disabled={typeBlocked}
-                              onClick={() => toggleExtendRoom(r.id)}
-                              title={
-                                typeBlocked
-                                  ? `All ${r.type} rooms are reserved for these dates`
-                                  : `${r.type}${r.pricePerNight ? ` · ${formatINR(r.pricePerNight, false)}/night` : ''}`
-                              }
-                              className={`cursor-pointer rounded-md border px-2 py-1 text-[11px] font-medium tabular-nums transition ${
-                                isSelected
-                                  ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
-                                  : typeBlocked
-                                    ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through'
-                                    : 'border-slate-300 bg-white text-slate-800 hover:border-teal-500 hover:bg-teal-50'
-                              }`}
+                            <div
+                              key={roomType}
+                              className="space-y-1.5 rounded-lg border border-slate-200/80 bg-white/90 p-2.5"
                             >
-                              {r.number}
-                              {isCurrent ? ' (Current)' : ''}
-                              {!isCurrent && r.pricePerNight ? ` · ${formatINR(r.pricePerNight, false)}` : ''}
-                            </button>
+                              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] tabular-nums">
+                                <span className="font-bold text-slate-900">{roomType}</span>
+                                {meta && (
+                                  <span className="text-[10px] text-slate-600">
+                                    <strong className={meta.selectableCount > 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                                      {meta.selectableCount} bookable
+                                    </strong>
+                                    {' · '}
+                                    {meta.totalFree} free
+                                    {meta.heldForReservations > 0
+                                      ? ` · ${meta.heldForReservations} reserved`
+                                      : ''}
+                                    {(meta.maintenanceCount ?? 0) > 0
+                                      ? ` · ${meta.maintenanceCount} maint.`
+                                      : ''}
+                                  </span>
+                                )}
+                              </div>
+                              {roomsOfType.length === 0 ? (
+                                <p className="text-[10px] text-rose-700">
+                                  No {roomType} rooms available for these dates.
+                                </p>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {roomsOfType.map((r) => {
+                                    const isCurrent = booking.roomIds.includes(r.id);
+                                    const isSelected = selectedExtendRoomIds.includes(r.id);
+                                    const atTypeLimit =
+                                      !isSelected && selectedOfType >= selectableLimit;
+                                    return (
+                                      <button
+                                        key={r.id}
+                                        type="button"
+                                        disabled={atTypeLimit}
+                                        onClick={() => toggleExtendRoom(r.id)}
+                                        title={
+                                          atTypeLimit
+                                            ? `Only ${selectableLimit} ${roomType} room(s) can be selected (${meta?.heldForReservations ?? 0} reserved)`
+                                            : `${r.type}${r.pricePerNight ? ` · ${formatINR(r.pricePerNight, false)}/night` : ''}`
+                                        }
+                                        className={`cursor-pointer rounded-md border px-2 py-1 text-[11px] font-medium tabular-nums transition ${
+                                          isSelected
+                                            ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
+                                            : atTypeLimit
+                                              ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through'
+                                              : 'border-slate-300 bg-white text-slate-800 hover:border-teal-500 hover:bg-teal-50'
+                                        }`}
+                                      >
+                                        {r.number}
+                                        {isCurrent ? ' (Keep)' : ''}
+                                        {!isCurrent && r.pricePerNight
+                                          ? ` · ${formatINR(r.pricePerNight, false)}`
+                                          : ''}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
                           );
                         })}
                       </div>
                     )}
-                    {!extendAvail.sameRoomsAvailable && extendAvail.freeRooms.length > 0 && (
+                    {!extendAvail.sameRoomsAvailable && (
                       <p className="text-[11px] text-slate-600">
-                        Click a free room above (e.g. a replacement room) to extend &amp; move the guest in one step — or click <strong>Check out only</strong>.
+                        {selectedExtendRoomIds.length < requiredRoomCount
+                          ? `Available current rooms stay selected. Pick ${requiredRoomCount - selectedExtendRoomIds.length} more room(s) from either type above to replace the unavailable one — or click Check out only.`
+                          : 'All rooms selected! Click below to extend & switch only the unavailable room(s).'}
                       </p>
                     )}
                   </div>

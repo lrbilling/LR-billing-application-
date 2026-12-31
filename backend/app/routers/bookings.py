@@ -48,6 +48,9 @@ from app.services.availability import (
     compute_daily_availability,
     compute_min_availability_for_range,
     compute_walk_in_selectable_rooms,
+    find_maintenance_blocking_stay,
+    find_overlapping_booking,
+    format_reserved_limit_message,
 )
 from app.services.billing import (
     compute_inclusive_bill_paise,
@@ -1505,14 +1508,63 @@ def get_extend_availability(
     free_rooms, meta_by_type = compute_walk_in_selectable_rooms(
         db, old_date, new_check_out_date, exclude_booking_id=booking.id
     )
-    same_rooms_ok = True
-    conflict_msg: Optional[str] = None
-    try:
-        if assigned_rooms:
-            assert_specific_rooms_free(
-                db, assigned_rooms, old_date, new_check_out_date, exclude_booking_id=booking.id
-            )
+    meta_map = {m["roomType"]: m for m in meta_by_type}
+
+    # Check EACH currently assigned room individually so staff see clearly which rooms
+    # can stay extended and which specific rooms are blocked (e.g. 2x 2BR free, 1x 3BR blocked).
+    assigned_detailed: list[dict] = []
+    kept_count_by_type: dict[str, int] = defaultdict(int)
+    for r in assigned_rooms:
+        r_avail = True
+        r_msg: Optional[str] = None
+        overlap = find_overlapping_booking(
+            db, r.id, old_date, new_check_out_date, exclude_booking_id=booking.id
+        )
+        if overlap is not None:
+            r_avail = False
+            r_msg = f"Room {r.number} is already assigned to {overlap.booking_code} for overlapping dates."
         else:
+            maint = find_maintenance_blocking_stay(db, r.id, old_date, new_check_out_date)
+            if maint is not None:
+                until_label = (
+                    f"until {maint.expected_ready_date.strftime('%d/%m/%Y')}"
+                    if maint.expected_ready_date and today_ist() < maint.expected_ready_date
+                    else "until marked fixed"
+                )
+                r_avail = False
+                r_msg = f"Room {r.number} is under maintenance {until_label}."
+            else:
+                meta = meta_map.get(r.type)
+                allowed = meta["selectableCount"] if meta else 0
+                held = meta["heldForReservations"] if meta else 0
+                if kept_count_by_type[r.type] + 1 > allowed:
+                    r_avail = False
+                    r_msg = (
+                        format_reserved_limit_message(r.type, held, allowed)
+                        if held > 0
+                        else f"No {r.type} rooms left for these dates."
+                    )
+                else:
+                    kept_count_by_type[r.type] += 1
+
+        assigned_detailed.append(
+            {
+                "id": r.id,
+                "number": r.number,
+                "type": r.type,
+                "floor": r.floor,
+                "pricePerNight": str(paise_to_rupees(r.price_per_night_paise)),
+                "available": r_avail,
+                "conflictMessage": r_msg,
+            }
+        )
+
+    same_rooms_ok = all(a["available"] for a in assigned_detailed) if assigned_detailed else True
+    conflict_msgs = [a["conflictMessage"] for a in assigned_detailed if not a["available"] and a["conflictMessage"]]
+    conflict_msg: Optional[str] = " ".join(dict.fromkeys(conflict_msgs)) if conflict_msgs else None
+
+    if not assigned_rooms:
+        try:
             assert_availability_for_stay(
                 db,
                 old_date,
@@ -1520,9 +1572,9 @@ def get_extend_availability(
                 _booking_room_counts_by_type(booking),
                 exclude_booking_id=booking.id,
             )
-    except AvailabilityConflictError as exc:
-        same_rooms_ok = False
-        conflict_msg = exc.message
+        except AvailabilityConflictError as exc:
+            same_rooms_ok = False
+            conflict_msg = exc.message
 
     return {
         "bookingId": booking.id,
@@ -1531,7 +1583,7 @@ def get_extend_availability(
         "extraNights": extra_nights,
         "sameRoomsAvailable": same_rooms_ok,
         "sameRoomsConflictMessage": conflict_msg,
-        "assignedRooms": assigned_payload,
+        "assignedRooms": assigned_detailed,
         "freeRooms": [
             {
                 "id": r.id,

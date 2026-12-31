@@ -406,6 +406,8 @@ export interface ExtendAvailabilityRoom {
   type: RoomType;
   floor?: string | null;
   pricePerNight?: number;
+  available?: boolean;
+  conflictMessage?: string | null;
 }
 
 export interface ExtendAvailabilityResponse {
