@@ -11,6 +11,7 @@ import {
   type CreateReservationInput,
   type DashboardAnalytics,
   type DashboardSummary,
+  type ExtendStayInput,
   type Guest,
   type IdAutofillInput,
   type IdAutofillResult,
@@ -26,6 +27,7 @@ import {
   type RoomMaintenanceFixInput,
   type RoomStatus,
   type RoomType,
+  type StayExtension,
   type UpdateBillInput,
   type UpdateBookingDatesInput,
   type UpdateReservationInput,
@@ -1030,6 +1032,93 @@ export const mockAdapter: ApiService = {
     booking.updatedAt = new Date().toISOString();
     saveDb(db);
     return booking;
+  },
+
+  async extendBooking(
+    bookingId: string,
+    input: ExtendStayInput,
+  ): Promise<{ booking: Booking; bill: Bill | null }> {
+    await delay(90);
+    const user = requireAuth();
+    const db = loadDb();
+    const booking = db.bookings.find((b) => b.id === bookingId);
+    if (!booking) throw new ApiError('Booking not found.', 404);
+    if (booking.status !== 'checked_in') {
+      throw new ApiError('Only checked-in guests can extend their stay.', 400);
+    }
+    const oldDate = booking.checkOutDate;
+    const oldTime = booking.checkOutTime || '11:00';
+    if (
+      input.newCheckOutDate < oldDate ||
+      (input.newCheckOutDate === oldDate && input.newCheckOutTime <= oldTime)
+    ) {
+      throw new ApiError(
+        'New check-out date and time must be later than the current scheduled check-out.',
+        400,
+      );
+    }
+    const conflict = db.bookings.find(
+      (b) =>
+        b.id !== booking.id &&
+        (b.status === 'reserved' || b.status === 'checked_in') &&
+        booking.roomIds.some((rid) => b.roomIds.includes(rid)) &&
+        datesOverlap(oldDate, input.newCheckOutDate, b.checkInDate, b.checkOutDate),
+    );
+    if (conflict) {
+      throw new ApiError(
+        `Room is already assigned to ${conflict.bookingCode} for overlapping dates.`,
+        409,
+      );
+    }
+    booking.checkOutDate = input.newCheckOutDate;
+    booking.checkOutTime = input.newCheckOutTime;
+    booking.numDays = Math.max(1, calculateNights(booking.checkInDate, booking.checkOutDate));
+    booking.updatedAt = new Date().toISOString();
+    const bill = db.bills.find((b) => b.bookingId === booking.id) ?? null;
+    if (bill) {
+      const isNonBill =
+        booking.bookingType === 'non_bill' || booking.bookingType === 'non_chargeable';
+      const amounts = computeBillAmounts({
+        nights: booking.numDays,
+        roomPricePerNight: bill.roomPricePerNight,
+        extraCharges: bill.extraCharges,
+        discount: bill.discount,
+        taxRate: isNonBill ? 0 : bill.taxRate,
+      });
+      Object.assign(bill, amounts);
+      bill.checkOutDate = input.newCheckOutDate;
+      bill.checkOutTime = input.newCheckOutTime;
+      bill.balance = roundMoney(Math.max(0, bill.totalAmount - bill.amountReceived));
+      bill.paymentStatus = bill.balance === 0 && bill.totalAmount > 0 ? 'paid' : 'unpaid';
+      bill.updatedAt = new Date().toISOString();
+    }
+    const key = `${DB_STORAGE_KEY}_ext_${bookingId}`;
+    const existing: StayExtension[] = JSON.parse(localStorage.getItem(key) || '[]');
+    existing.unshift({
+      id: `ext-${Date.now()}`,
+      bookingId,
+      previousCheckOutDate: oldDate,
+      previousCheckOutTime: oldTime,
+      newCheckOutDate: input.newCheckOutDate,
+      newCheckOutTime: input.newCheckOutTime,
+      extraNights: calculateNights(oldDate, input.newCheckOutDate),
+      previousTotal: bill ? bill.totalAmount : 0,
+      newTotal: bill ? bill.totalAmount : 0,
+      reason: input.reason?.trim() || null,
+      extendedById: user.id,
+      extendedByName: user.name,
+      createdAt: new Date().toISOString(),
+    });
+    localStorage.setItem(key, JSON.stringify(existing));
+    saveDb(db);
+    return { booking, bill };
+  },
+
+  async getBookingExtensions(bookingId: string): Promise<StayExtension[]> {
+    await delay(50);
+    requireAuth();
+    const key = `${DB_STORAGE_KEY}_ext_${bookingId}`;
+    return JSON.parse(localStorage.getItem(key) || '[]');
   },
 
   async decideNonChargeable(

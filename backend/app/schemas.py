@@ -370,6 +370,37 @@ class CheckOutBookingInput(CamelModel):
         return validate_hhmm(value)
 
 
+class ExtendStayInput(CamelModel):
+    new_check_out_date: date
+    new_check_out_time: str = Field(default="11:00")
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("new_check_out_time")
+    @classmethod
+    def check_extend_time(cls, value: str) -> str:
+        return validate_hhmm(value)
+
+
+class StayExtensionOut(CamelModel):
+    id: str
+    booking_id: str
+    previous_check_out_date: date
+    previous_check_out_time: str
+    new_check_out_date: date
+    new_check_out_time: str
+    extra_nights: int
+    previous_total: Decimal
+    new_total: Decimal
+    reason: Optional[str] = None
+    extended_by_id: Optional[str] = None
+    extended_by_name: str
+    created_at: datetime
+
+    @field_serializer("previous_total", "new_total")
+    def serialize_extension_totals(self, value: Decimal) -> str:
+        return _fmt_dec(value)
+
+
 class BookingOut(CamelModel):
     id: str
     booking_code: str

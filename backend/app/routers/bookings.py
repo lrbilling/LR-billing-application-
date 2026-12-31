@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.deps import get_current_user, require_admin
-from app.models import Bill, BillExtraCharge, Booking, BookingPayment, BookingRoom, Guest, ReservationRoomType, Room, User
+from app.models import Bill, BillExtraCharge, Booking, BookingPayment, BookingRoom, Guest, ReservationRoomType, Room, StayExtension, User
 from app.routers.bills import serialize_bill
 from app.schemas import (
     BookingMutationOut,
@@ -22,9 +22,11 @@ from app.schemas import (
     CheckOutBookingInput,
     CreateBookingInput,
     CreateReservationInput,
+    ExtendStayInput,
     NcDecisionInput,
     ReservationCheckInInput,
     RoomTypeCountInput,
+    StayExtensionOut,
     UpdateBookingDatesInput,
     UpdateReservationInput,
     phone_digits_only,
@@ -49,6 +51,7 @@ from app.services.availability import (
 from app.services.billing import (
     compute_inclusive_bill_paise,
     create_bill_for_booking,
+    ensure_default_settings,
     sync_bill_for_booking_dates,
 )
 from app.services.billing_tracks import is_non_bill_type, sync_booking_track_record
@@ -1390,6 +1393,191 @@ def check_out_booking(
         actor_user_id=current_user.id,
     )
     return _to_booking_out(_get_booking_or_404(db, booking.id))
+
+
+@router.get("/api/bookings/{booking_id}/extensions", response_model=list[StayExtensionOut])
+def list_stay_extensions(
+    booking_id: str,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[StayExtensionOut]:
+    _get_booking_or_404(db, booking_id)
+    rows = (
+        db.execute(
+            select(StayExtension)
+            .where(StayExtension.booking_id == booking_id)
+            .order_by(StayExtension.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        StayExtensionOut(
+            id=row.id,
+            booking_id=row.booking_id,
+            previous_check_out_date=row.previous_check_out_date,
+            previous_check_out_time=row.previous_check_out_time,
+            new_check_out_date=row.new_check_out_date,
+            new_check_out_time=row.new_check_out_time,
+            extra_nights=row.extra_nights,
+            previous_total=paise_to_rupees(row.previous_total_paise),
+            new_total=paise_to_rupees(row.new_total_paise),
+            reason=row.reason,
+            extended_by_id=row.extended_by_id,
+            extended_by_name=row.extended_by_name,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
+@router.post("/api/bookings/{booking_id}/extend", response_model=BookingMutationOut)
+def extend_stay_booking(
+    booking_id: str,
+    payload: ExtendStayInput,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BookingMutationOut:
+    acquire_sqlite_write_lock(db)
+    booking = _get_booking_or_404(db, booking_id)
+    if booking.status != "checked_in":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only checked-in guests can extend their stay.",
+        )
+
+    old_date = booking.check_out_date
+    old_time = booking.check_out_time or "11:00"
+    new_date = payload.new_check_out_date
+    new_time = payload.new_check_out_time
+
+    if new_date < old_date or (new_date == old_date and new_time <= old_time):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New check-out date and time must be later than the current scheduled check-out.",
+        )
+
+    extra_nights = max(0, (new_date - old_date).days)
+    assigned_rooms = booking_assigned_rooms(booking)
+    if extra_nights > 0:
+        try:
+            if assigned_rooms:
+                assert_specific_rooms_free(
+                    db,
+                    assigned_rooms,
+                    old_date,
+                    new_date,
+                    exclude_booking_id=booking.id,
+                )
+            else:
+                assert_availability_for_stay(
+                    db,
+                    old_date,
+                    new_date,
+                    _booking_room_counts_by_type(booking),
+                    exclude_booking_id=booking.id,
+                )
+        except AvailabilityConflictError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.message) from exc
+
+    bill = booking.bill
+    if bill is None:
+        bill = create_bill_for_booking(db, booking)
+        booking.bill = bill
+
+    prev_total_paise = int(bill.total_paise or 0)
+    booking.check_out_date = new_date
+    booking.check_out_time = new_time
+    booking.updated_at = datetime.now(timezone.utc)
+
+    # Recalculate bill preserving amount_received_paise so added nights remain payable at check-out.
+    new_nights = max(1, (new_date - booking.check_in_date).days)
+    is_nb = is_non_bill_type(booking.booking_type)
+    hotel_settings = ensure_default_settings(db)
+    effective_tax_bps = (
+        0
+        if is_nb
+        else (bill.tax_rate_bps if bill.tax_rate_bps > 0 else hotel_settings.default_tax_rate_bps)
+    )
+    amounts = compute_inclusive_bill_paise(
+        nights=new_nights,
+        room_price_per_night_paise=bill.room_price_per_night_paise,
+        extra_charges_paise=[c.amount_paise for c in bill.extra_charges],
+        discount_paise=bill.discount_paise,
+        tax_rate_bps=effective_tax_bps,
+    )
+    for key, val in amounts.items():
+        setattr(bill, key, val)
+
+    bill.amount_received_paise = min(bill.amount_received_paise, bill.total_paise)
+    bill.balance_paise = max(0, bill.total_paise - bill.amount_received_paise)
+    if bill.balance_paise == 0 and bill.total_paise > 0:
+        bill.payment_status = "paid"
+    else:
+        bill.payment_status = "unpaid"
+        bill.paid_at = None
+    bill.updated_at = datetime.now(timezone.utc)
+    booking.agreed_total_paise = bill.total_paise
+
+    clean_reason = (payload.reason or "").strip() or None
+    ext_row = StayExtension(
+        id=f"ext-{uuid.uuid4().hex[:10]}",
+        booking_id=booking.id,
+        previous_check_out_date=old_date,
+        previous_check_out_time=old_time,
+        new_check_out_date=new_date,
+        new_check_out_time=new_time,
+        extra_nights=extra_nights,
+        previous_total_paise=prev_total_paise,
+        new_total_paise=bill.total_paise,
+        reason=clean_reason,
+        extended_by_id=current_user.id,
+        extended_by_name=current_user.name,
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(ext_row)
+    db.flush()
+    sync_booking_track_record(db, booking)
+
+    room_label = booking_room_numbers_label(booking)
+    write_audit_log(
+        db,
+        actor=current_user,
+        action="booking.extended",
+        entity_type="booking",
+        entity_id=booking.id,
+        details={
+            "bookingCode": booking.booking_code,
+            "roomNumbers": [r.number for r in assigned_rooms],
+            "previousCheckOutDate": old_date.isoformat(),
+            "previousCheckOutTime": old_time,
+            "newCheckOutDate": new_date.isoformat(),
+            "newCheckOutTime": new_time,
+            "extraNights": extra_nights,
+            "previousTotal": str(paise_to_rupees(prev_total_paise)),
+            "newTotal": str(paise_to_rupees(bill.total_paise)),
+            "reason": clean_reason,
+        },
+    )
+    db.commit()
+
+    record_notification(
+        db,
+        kind="stay_extended",
+        icon="check_in",
+        message=(
+            f"Non-Billing stay extended (Room {room_label}) to {new_date.strftime('%d/%m/%Y')}"
+            if is_nb
+            else f"Room {room_label} stay extended to {new_date.strftime('%d/%m/%Y')}"
+        ),
+        severity="info",
+        link_url="/front-desk",
+        is_admin_only=is_nb,
+        actor_user_id=current_user.id,
+    )
+    updated = _get_booking_or_404(db, booking.id)
+    bill_out = serialize_bill(db, updated.bill) if updated.bill else None
+    return BookingMutationOut(booking=_to_booking_out(updated), bill=bill_out)
 
 
 @router.post("/api/bookings/{booking_id}/non-chargeable-decision", response_model=BookingMutationOut)

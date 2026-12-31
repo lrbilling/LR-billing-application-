@@ -372,6 +372,28 @@ export interface CheckOutBookingInput {
   extraAmount?: number;
 }
 
+export interface ExtendStayInput {
+  newCheckOutDate: string;
+  newCheckOutTime: string;
+  reason?: string;
+}
+
+export interface StayExtension {
+  id: string;
+  bookingId: string;
+  previousCheckOutDate: string;
+  previousCheckOutTime: string;
+  newCheckOutDate: string;
+  newCheckOutTime: string;
+  extraNights: number;
+  previousTotal: number;
+  newTotal: number;
+  reason?: string | null;
+  extendedById?: string | null;
+  extendedByName: string;
+  createdAt: string;
+}
+
 export interface UpdateBookingDatesInput {
   bookingDate?: string;
   checkInDate: string;

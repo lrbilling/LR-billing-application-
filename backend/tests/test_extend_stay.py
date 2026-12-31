@@ -1,0 +1,252 @@
+"""Tests for extending checked-in guest stays."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from fastapi.testclient import TestClient
+
+
+def _create_walk_in(
+    client: TestClient,
+    *,
+    room_id: str,
+    guest_name: str,
+    guest_phone: str,
+    check_in: date,
+    check_out: date,
+    booking_type: str = "billing",
+) -> dict:
+    resp = client.post(
+        "/api/bookings",
+        json={
+            "guestName": guest_name,
+            "guestPhone": guest_phone,
+            "roomId": room_id,
+            "checkInDate": check_in.isoformat(),
+            "checkOutDate": check_out.isoformat(),
+            "bookingType": booking_type,
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def test_extend_stay_updates_bill_and_records_history(client: TestClient) -> None:
+    room = client.post(
+        "/api/rooms",
+        json={"number": "2001", "type": "2 Bedroom", "pricePerNight": "2200"},
+    ).json()
+    today = date.today()
+    out_initial = today + timedelta(days=1)
+    out_extended = today + timedelta(days=3)
+
+    created = _create_walk_in(
+        client,
+        room_id=room["id"],
+        guest_name="Arun Kumar",
+        guest_phone="9876500001",
+        check_in=today,
+        check_out=out_initial,
+    )
+    booking_id = created["booking"]["id"]
+    initial_total = float(created["bill"]["totalAmount"])
+    assert initial_total == 2200.0
+
+    # Mark initial 1 night as paid before extending — added nights MUST remain unpaid!
+    upd = client.put(
+        f"/api/bookings/{booking_id}/bill",
+        json={
+            "extraCharges": [],
+            "discount": 0,
+            "taxRate": 5,
+            "paymentStatus": "paid",
+            "amountReceived": 2200,
+        },
+    )
+    assert upd.status_code == 200, upd.text
+
+    ext = client.post(
+        f"/api/bookings/{booking_id}/extend",
+        json={
+            "newCheckOutDate": out_extended.isoformat(),
+            "newCheckOutTime": "12:00",
+            "reason": "Family requested 2 extra nights",
+        },
+    )
+    assert ext.status_code == 200, ext.text
+    body = ext.json()
+    assert body["booking"]["status"] == "checked_in"
+    assert body["booking"]["checkOutDate"] == out_extended.isoformat()
+    assert body["booking"]["checkOutTime"] == "12:00"
+    assert body["booking"]["numDays"] == 3
+
+    bill = body["bill"]
+    assert bill["nights"] == 3
+    assert float(bill["totalAmount"]) == 6600.0
+    assert float(bill["amountReceived"]) == 2200.0
+    assert float(bill["balance"]) == 4400.0
+    assert bill["paymentStatus"] == "unpaid"
+    assert float(bill["cgstAmount"]) == float(bill["sgstAmount"])
+    assert round(float(bill["taxableAmount"]) + float(bill["taxAmount"]), 2) == 6600.0
+
+    # History endpoint records the extension cleanly
+    hist = client.get(f"/api/bookings/{booking_id}/extensions")
+    assert hist.status_code == 200
+    rows = hist.json()
+    assert len(rows) == 1
+    assert rows[0]["previousCheckOutDate"] == out_initial.isoformat()
+    assert rows[0]["newCheckOutDate"] == out_extended.isoformat()
+    assert rows[0]["extraNights"] == 2
+    assert float(rows[0]["previousTotal"]) == 2200.0
+    assert float(rows[0]["newTotal"]) == 6600.0
+    assert rows[0]["reason"] == "Family requested 2 extra nights"
+
+
+def test_extend_non_bill_keeps_gst_zero(client: TestClient) -> None:
+    room = client.post(
+        "/api/rooms",
+        json={"number": "2002", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    today = date.today()
+    created = _create_walk_in(
+        client,
+        room_id=room["id"],
+        guest_name="Owner Guest",
+        guest_phone="9876500002",
+        check_in=today,
+        check_out=today + timedelta(days=1),
+        booking_type="non_bill",
+    )
+    booking_id = created["booking"]["id"]
+
+    ext = client.post(
+        f"/api/bookings/{booking_id}/extend",
+        json={
+            "newCheckOutDate": (today + timedelta(days=3)).isoformat(),
+            "newCheckOutTime": "11:00",
+        },
+    )
+    assert ext.status_code == 200, ext.text
+    bill = ext.json()["bill"]
+    assert bill["nights"] == 3
+    assert float(bill["totalAmount"]) == 0.0
+    assert float(bill["taxRate"]) == 0.0
+    assert float(bill["taxAmount"]) == 0.0
+    assert float(bill["cgstAmount"]) == 0.0
+    assert float(bill["sgstAmount"]) == 0.0
+
+
+def test_extend_stay_conflict_returns_409(client: TestClient) -> None:
+    room = client.post(
+        "/api/rooms",
+        json={"number": "2003", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    today = date.today()
+    d1 = today + timedelta(days=1)
+    d2 = today + timedelta(days=2)
+
+    first = _create_walk_in(
+        client,
+        room_id=room["id"],
+        guest_name="Guest One",
+        guest_phone="9876500003",
+        check_in=today,
+        check_out=d1,
+    )
+    res = client.post(
+        "/api/reservations",
+        json={
+            "guestName": "Guest Two",
+            "guestPhone": "9876500004",
+            "checkInDate": d1.isoformat(),
+            "checkOutDate": d2.isoformat(),
+            "roomType": "2 Bedroom",
+            "numRooms": 1,
+            "agreedTotal": "2000",
+        },
+    )
+    assert res.status_code == 201, res.text
+
+    resp = client.post(
+        f"/api/bookings/{first['booking']['id']}/extend",
+        json={"newCheckOutDate": d2.isoformat(), "newCheckOutTime": "11:00"},
+    )
+    assert resp.status_code == 409, resp.text
+
+
+def test_extend_stay_validation_errors(client: TestClient) -> None:
+    room = client.post(
+        "/api/rooms",
+        json={"number": "2004", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    today = date.today()
+    d1 = today + timedelta(days=1)
+
+    created = _create_walk_in(
+        client,
+        room_id=room["id"],
+        guest_name="Guest Val",
+        guest_phone="9876500005",
+        check_in=today,
+        check_out=d1,
+    )
+    booking_id = created["booking"]["id"]
+
+    # Reject same date & same time
+    r_same = client.post(
+        f"/api/bookings/{booking_id}/extend",
+        json={"newCheckOutDate": d1.isoformat(), "newCheckOutTime": "11:00"},
+    )
+    assert r_same.status_code == 400
+
+    # Reject earlier date
+    r_earlier = client.post(
+        f"/api/bookings/{booking_id}/extend",
+        json={"newCheckOutDate": today.isoformat(), "newCheckOutTime": "18:00"},
+    )
+    assert r_earlier.status_code == 400
+
+    # Check out first, then reject extend on checked-out booking
+    assert (
+        client.post(
+            f"/api/bookings/{booking_id}/check-out",
+            json={"actualCheckOutDate": today.isoformat(), "actualCheckOutTime": "10:30", "extraAmount": 0},
+        ).status_code
+        == 200
+    )
+    r_after = client.post(
+        f"/api/bookings/{booking_id}/extend",
+        json={"newCheckOutDate": (d1 + timedelta(days=1)).isoformat(), "newCheckOutTime": "11:00"},
+    )
+    assert r_after.status_code == 400
+
+
+def test_extend_same_day_time_extension(client: TestClient) -> None:
+    room = client.post(
+        "/api/rooms",
+        json={"number": "2005", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    today = date.today()
+    d1 = today + timedelta(days=1)
+
+    created = _create_walk_in(
+        client,
+        room_id=room["id"],
+        guest_name="Late Guest",
+        guest_phone="9876500006",
+        check_in=today,
+        check_out=d1,
+    )
+    booking_id = created["booking"]["id"]
+
+    ext = client.post(
+        f"/api/bookings/{booking_id}/extend",
+        json={"newCheckOutDate": d1.isoformat(), "newCheckOutTime": "16:00", "reason": "Evening train"},
+    )
+    assert ext.status_code == 200, ext.text
+    body = ext.json()
+    assert body["booking"]["checkOutDate"] == d1.isoformat()
+    assert body["booking"]["checkOutTime"] == "16:00"
+    assert body["bill"]["nights"] == 1
+    assert float(body["bill"]["totalAmount"]) == 2000.0

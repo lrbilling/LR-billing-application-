@@ -192,6 +192,38 @@ class Booking(Base):
         cascade="all, delete-orphan",
         order_by="ReservationRoomType.room_type",
     )
+    stay_extensions: Mapped[list["StayExtension"]] = relationship(
+        "StayExtension",
+        back_populates="booking",
+        cascade="all, delete-orphan",
+        order_by="StayExtension.created_at.desc()",
+    )
+
+
+class StayExtension(Base):
+    """Audit history of every stay extension performed for a checked-in booking."""
+
+    __tablename__ = "stay_extensions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    booking_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("bookings.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    previous_check_out_date: Mapped[date] = mapped_column(Date, nullable=False)
+    previous_check_out_time: Mapped[str] = mapped_column(String(5), nullable=False)
+    new_check_out_date: Mapped[date] = mapped_column(Date, nullable=False)
+    new_check_out_time: Mapped[str] = mapped_column(String(5), nullable=False)
+    extra_nights: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    previous_total_paise: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    new_total_paise: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    extended_by_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    extended_by_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    booking: Mapped["Booking"] = relationship("Booking", back_populates="stay_extensions")
 
 
 class ReservationRoomType(Base):

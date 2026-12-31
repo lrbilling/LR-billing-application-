@@ -12,6 +12,7 @@ import {
   type CreateReservationInput,
   type DashboardAnalytics,
   type DashboardSummary,
+  type ExtendStayInput,
   type Guest,
   type IdAutofillInput,
   type IdAutofillResult,
@@ -25,6 +26,7 @@ import {
   type RoomMaintenance,
   type RoomMaintenanceCreateInput,
   type RoomMaintenanceFixInput,
+  type StayExtension,
   type UpdateBillInput,
   type UpdateBookingDatesInput,
   type UpdateReservationInput,
@@ -393,6 +395,34 @@ export const httpAdapter: ApiService = {
       body: input ? JSON.stringify(input) : undefined,
     });
     return normalizeBooking(raw);
+  },
+
+  async extendBooking(
+    bookingId: string,
+    input: ExtendStayInput,
+  ): Promise<{ booking: Booking; bill: Bill | null }> {
+    const raw = await request<{ booking: Booking; bill: Bill | null }>(
+      `/api/bookings/${encodeURIComponent(bookingId)}/extend`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    );
+    return {
+      booking: normalizeBooking(raw.booking),
+      bill: raw.bill ? normalizeBill(raw.bill) : null,
+    };
+  },
+
+  async getBookingExtensions(bookingId: string): Promise<StayExtension[]> {
+    const raw = await request<StayExtension[]>(
+      `/api/bookings/${encodeURIComponent(bookingId)}/extensions`,
+    );
+    return raw.map((item) => ({
+      ...item,
+      previousTotal: toNumber(item.previousTotal),
+      newTotal: toNumber(item.newTotal),
+    }));
   },
 
   async decideNonChargeable(

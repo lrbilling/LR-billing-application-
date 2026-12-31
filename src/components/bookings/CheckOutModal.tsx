@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, Loader2, ReceiptText } from 'lucide-react';
+import { CalendarPlus, Clock, History, Loader2, ReceiptText } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
-import type { Bill, Booking, ExtraCharge } from '../../types';
+import type { Bill, Booking, ExtraCharge, StayExtension } from '../../types';
 import { computeBillAmounts } from '../../utils/billing';
 import { formatINR, roundMoney } from '../../utils/currency';
 import {
+  addDaysISO,
+  calculateNights,
   formatDateDDMMYYYY,
   formatExtraMinutes,
   getDateTimeDiffMinutes,
@@ -30,9 +32,14 @@ interface CheckOutModalProps {
 export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalProps) {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const [mode, setMode] = useState<'checkout' | 'extend'>('checkout');
   const [actualDate, setActualDate] = useState(getTodayIST());
   const [actualTime, setActualTime] = useState(getNowTimeIST());
   const [extraAmount, setExtraAmount] = useState('0');
+  const [extendDate, setExtendDate] = useState(getTodayIST());
+  const [extendTime, setExtendTime] = useState('11:00');
+  const [extendReason, setExtendReason] = useState('');
+  const [extensions, setExtensions] = useState<StayExtension[]>([]);
   const [bill, setBill] = useState<Bill | null>(null);
   const [loadingBill, setLoadingBill] = useState(false);
   const [billLoadError, setBillLoadError] = useState<string | null>(null);
@@ -43,9 +50,14 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
   useEffect(() => {
     if (!booking) return;
     let active = true;
+    setMode('checkout');
     setActualDate(getTodayIST());
     setActualTime(getNowTimeIST());
     setExtraAmount('0');
+    setExtendDate(addDaysISO(booking.checkOutDate, 1));
+    setExtendTime(booking.checkOutTime || '11:00');
+    setExtendReason('');
+    setExtensions([]);
     setBill(null);
     setBillLoadError(null);
     setDiscountInput('0');
@@ -65,6 +77,15 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
       })
       .finally(() => {
         if (active) setLoadingBill(false);
+      });
+
+    api
+      .getBookingExtensions(booking.id)
+      .then((rows) => {
+        if (active) setExtensions(rows);
+      })
+      .catch(() => {
+        /* non-blocking history preview */
       });
 
     return () => {
@@ -112,6 +133,23 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
     });
   }, [bill, isLate, parsedExtra, parsedDiscount, isNonBill]);
 
+  const extendAddedNights = useMemo(() => {
+    if (!booking || !extendDate) return 0;
+    return calculateNights(booking.checkOutDate, extendDate);
+  }, [booking, extendDate]);
+
+  const extendPreviewBill = useMemo(() => {
+    if (!booking || !bill || !extendDate) return null;
+    const totalNights = Math.max(1, calculateNights(booking.checkInDate, extendDate));
+    return computeBillAmounts({
+      nights: totalNights,
+      roomPricePerNight: bill.roomPricePerNight,
+      extraCharges: bill.extraCharges,
+      discount: bill.discount,
+      taxRate: isNonBill ? 0 : bill.taxRate,
+    });
+  }, [booking, bill, extendDate, isNonBill]);
+
   const advanceAlreadyPaid = Math.max(booking?.netAdvance ?? 0, bill?.amountReceived ?? 0);
   const payableNow = liveBill
     ? roundMoney(Math.max(0, liveBill.totalAmount - advanceAlreadyPaid))
@@ -119,8 +157,53 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
 
   if (!booking) return null;
 
+  const handleExtendSubmit = async () => {
+    setError(null);
+    if (!extendDate) {
+      setError('New check-out date is required.');
+      return;
+    }
+    if (!isValidHHMM(extendTime)) {
+      setError('Enter a valid new check-out time (HH:MM).');
+      return;
+    }
+    const oldTime = booking.checkOutTime || '11:00';
+    if (
+      extendDate < booking.checkOutDate ||
+      (extendDate === booking.checkOutDate && extendTime <= oldTime)
+    ) {
+      setError('New check-out date and time must be later than the current scheduled check-out.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await api.extendBooking(booking.id, {
+        newCheckOutDate: extendDate,
+        newCheckOutTime: extendTime,
+        reason: extendReason.trim() || undefined,
+      });
+      showToast(
+        extendAddedNights > 0
+          ? `Stay extended by ${extendAddedNights} ${extendAddedNights === 1 ? 'night' : 'nights'} to ${formatDateDDMMYYYY(extendDate)}.`
+          : `Check-out time extended to ${extendTime} on ${formatDateDDMMYYYY(extendDate)}.`,
+        'success',
+      );
+      onCheckedOut();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to extend stay.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (mode === 'extend') {
+      await handleExtendSubmit();
+      return;
+    }
     setError(null);
 
     if (!actualDate) {
@@ -205,171 +288,314 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
     <Modal
       open={Boolean(booking)}
       onClose={() => !saving && onClose()}
-      title={`Check out · ${booking.guestName}`}
+      title={
+        mode === 'extend'
+          ? `Extend Stay · ${booking.guestName}`
+          : `Check out · ${booking.guestName}`
+      }
       description={`Room ${booking.roomNumber} · Scheduled check-out: ${formatDateDDMMYYYY(booking.checkOutDate)} at ${booking.checkOutTime || '11:00'}`}
       maxWidthClass="max-w-lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         {error && <ErrorBanner message={error} />}
 
-        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 tabular-nums">
-          Scheduled check-out:{' '}
-          <strong className="text-slate-900">
-            {formatDateDDMMYYYY(booking.checkOutDate)} · {booking.checkOutTime || '11:00'}
-          </strong>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 tabular-nums">
+          <div>
+            Scheduled check-out:{' '}
+            <strong className="text-slate-900">
+              {formatDateDDMMYYYY(booking.checkOutDate)} · {booking.checkOutTime || '11:00'}
+            </strong>
+          </div>
+          <Button
+            type="button"
+            variant={mode === 'extend' ? 'secondary' : 'primary'}
+            size="sm"
+            onClick={() => {
+              setError(null);
+              setMode((prev) => (prev === 'extend' ? 'checkout' : 'extend'));
+            }}
+            disabled={saving}
+          >
+            <CalendarPlus className="h-3.5 w-3.5" />
+            {mode === 'extend' ? 'Back to Check-out' : 'Extend Stay'}
+          </Button>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <DateInput
-            label="Actual Check-out Date"
-            value={actualDate}
-            onChange={setActualDate}
-            required
-          />
-          <Input
-            label="Actual Check-out Time"
-            type="time"
-            value={actualTime}
-            onChange={(e) => setActualTime(e.target.value)}
-            required
-          />
-        </div>
+        {mode === 'extend' ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-slate-600">Quick extend:</span>
+              {[1, 2, 3].map((days) => {
+                const candidate = addDaysISO(booking.checkOutDate, days);
+                const selected = extendDate === candidate;
+                return (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() => {
+                      setExtendDate(candidate);
+                      setError(null);
+                    }}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                      selected
+                        ? 'border-teal-600 bg-teal-600 text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    +{days} {days === 1 ? 'Day' : 'Days'}
+                  </button>
+                );
+              })}
+            </div>
 
-        {isLate && (
-          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
-              <Clock className="h-4 w-4 text-amber-700" />
-              <span>Extra time: {formatExtraMinutes(extraMinutes)} late</span>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <DateInput
+                label="New Check-out Date"
+                value={extendDate}
+                onChange={setExtendDate}
+                required
+              />
+              <Input
+                label="New Check-out Time"
+                type="time"
+                value={extendTime}
+                onChange={(e) => setExtendTime(e.target.value)}
+                required
+              />
             </div>
 
             <Input
-              label="Extra amount (₹)"
-              type="number"
-              min="0"
-              step="1"
-              value={extraAmount}
-              onChange={(e) => setExtraAmount(e.target.value)}
-              className="bg-white tabular-nums"
+              label="Reason (optional)"
+              type="text"
+              placeholder="e.g. Guest requested extra night"
+              value={extendReason}
+              onChange={(e) => setExtendReason(e.target.value)}
             />
 
-            <p className="text-[11px] text-amber-900/80">
-              Enter 0 for no charge. Any amount above ₹0 is added to the bill as{' '}
-              <strong>&quot;Late check-out charge&quot;</strong> (GST-inclusive, same as room price).
-            </p>
-          </div>
-        )}
-
-        {/* Bill Summary & Payment Section shown during check-out */}
-        <div className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/40 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <ReceiptText className="h-4 w-4 text-teal-700" />
-              <span>Bill Summary &amp; Payment</span>
-            </div>
-            {isNonBill && <Badge tone="amber">Non-Bill · GST 0%</Badge>}
-          </div>
-
-          {loadingBill ? (
-            <div className="flex items-center gap-2 py-3 text-xs text-slate-600">
-              <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
-              Loading bill details...
-            </div>
-          ) : billLoadError ? (
-            <p className="text-xs text-rose-700">{billLoadError}</p>
-          ) : bill && liveBill ? (
-            <>
-              <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3 text-xs tabular-nums">
+            {bill && extendPreviewBill && (
+              <div className="space-y-1.5 rounded-xl border border-teal-200 bg-teal-50/40 p-3.5 text-xs tabular-nums">
+                <div className="flex items-center justify-between font-bold text-slate-900">
+                  <span>Updated Stay Preview</span>
+                  {isNonBill && <Badge tone="amber">Non-Bill · GST 0%</Badge>}
+                </div>
                 <div className="flex justify-between text-slate-700">
-                  <span>
-                    Room charges ({liveBill.nights} {liveBill.nights === 1 ? 'night' : 'nights'} ×{' '}
-                    {formatINR(bill.roomPricePerNight, true)})
-                  </span>
-                  <span className="font-medium text-slate-900">
-                    {formatINR(liveBill.roomSubtotal, true)}
+                  <span>Extra nights added</span>
+                  <span className="font-semibold text-teal-800">
+                    +{extendAddedNights} {extendAddedNights === 1 ? 'night' : 'nights'}
                   </span>
                 </div>
-                {bill.extraChargesTotal > 0 && (
-                  <div className="flex justify-between text-slate-700">
-                    <span>Existing extra charges</span>
-                    <span className="font-medium text-slate-900">
-                      {formatINR(bill.extraChargesTotal, true)}
-                    </span>
-                  </div>
-                )}
-                {isLate && parsedExtra > 0 && (
-                  <div className="flex justify-between text-amber-800">
-                    <span>Late check-out charge</span>
-                    <span className="font-semibold">{formatINR(parsedExtra, true)}</span>
-                  </div>
-                )}
-                {liveBill.discount > 0 && (
-                  <div className="flex justify-between text-emerald-700">
-                    <span>Discount</span>
-                    <span>− {formatINR(liveBill.discount, true)}</span>
-                  </div>
-                )}
-                <div className="border-t border-slate-100 pt-1.5 text-slate-500">
-                  <div className="flex justify-between">
-                    <span>Taxable amount</span>
-                    <span>{formatINR(liveBill.taxableAmount, true)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>
-                      CGST ({isNonBill ? 0 : liveBill.taxRate / 2}%) + SGST (
-                      {isNonBill ? 0 : liveBill.taxRate / 2}%)
-                    </span>
-                    <span>{formatINR(liveBill.taxAmount, true)}</span>
-                  </div>
+                <div className="flex justify-between text-slate-700">
+                  <span>New total nights</span>
+                  <span className="font-semibold text-slate-900">
+                    {extendPreviewBill.nights} {extendPreviewBill.nights === 1 ? 'night' : 'nights'}
+                  </span>
                 </div>
-                <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
-                  <span>Grand Total</span>
-                  <span>{formatINR(liveBill.totalAmount, true)}</span>
+                <div className="flex justify-between text-slate-600">
+                  <span>Current grand total</span>
+                  <span>{formatINR(bill.totalAmount, true)}</span>
                 </div>
-                {advanceAlreadyPaid > 0 && (
-                  <div className="flex justify-between text-[11px] text-emerald-700">
-                    <span>Reservation advance already paid</span>
-                    <span className="font-semibold">− {formatINR(advanceAlreadyPaid, true)}</span>
-                  </div>
+                <div className="flex justify-between border-t border-teal-200 pt-1.5 text-sm font-bold text-slate-900">
+                  <span>New Grand Total</span>
+                  <span>{formatINR(extendPreviewBill.totalAmount, true)}</span>
+                </div>
+                {extendPreviewBill.totalAmount > bill.totalAmount && (
+                  <p className="text-[11px] text-teal-900/80">
+                    Additional amount of{' '}
+                    <strong>{formatINR(extendPreviewBill.totalAmount - bill.totalAmount, true)}</strong>{' '}
+                    will be added to the guest bill (stays payable until final check-out).
+                  </p>
                 )}
               </div>
+            )}
 
-              <Input
-                label="Discount (₹)"
-                type="number"
-                min="0"
-                step="1"
-                value={discountInput}
-                onChange={(e) => setDiscountInput(e.target.value)}
-                className="bg-white tabular-nums"
+            {extensions.length > 0 && (
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                  <History className="h-3.5 w-3.5" />
+                  <span>Previous extensions</span>
+                </div>
+                <div className="space-y-1 text-[11px] text-slate-600 tabular-nums">
+                  {extensions.map((ext) => (
+                    <div key={ext.id} className="flex flex-wrap justify-between gap-2">
+                      <span>
+                        {formatDateDDMMYYYY(ext.previousCheckOutDate)} →{' '}
+                        <strong className="text-slate-800">
+                          {formatDateDDMMYYYY(ext.newCheckOutDate)}
+                        </strong>{' '}
+                        ({ext.extraNights > 0 ? `+${ext.extraNights}n` : ext.newCheckOutTime})
+                      </span>
+                      <span className="text-slate-500">by {ext.extendedByName}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
+              <Button variant="secondary" onClick={onClose} disabled={saving}>
+                Cancel
+              </Button>
+              <Button type="submit" isLoading={saving}>
+                <CalendarPlus className="h-4 w-4" />
+                Confirm Extension
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <DateInput
+                label="Actual Check-out Date"
+                value={actualDate}
+                onChange={setActualDate}
+                required
               />
+              <Input
+                label="Actual Check-out Time"
+                type="time"
+                value={actualTime}
+                onChange={(e) => setActualTime(e.target.value)}
+                required
+              />
+            </div>
 
-              <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs tabular-nums">
-                <div>
-                  <p className="font-semibold text-emerald-900">
-                    {advanceAlreadyPaid > 0
-                      ? 'Remaining to collect in full'
-                      : 'Full amount to collect at check-out'}
-                  </p>
-                  <p className="text-[11px] text-emerald-800/80">
-                    Entire amount must be paid — no balance kept after check-out.
-                  </p>
+            {isLate && (
+              <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
+                <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+                  <Clock className="h-4 w-4 text-amber-700" />
+                  <span>Extra time: {formatExtraMinutes(extraMinutes)} late</span>
                 </div>
-                <span className="text-base font-bold text-emerald-800">
-                  {formatINR(payableNow, true)}
-                </span>
-              </div>
-            </>
-          ) : null}
-        </div>
 
-        <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
-          <Button variant="secondary" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button type="submit" isLoading={saving}>
-            Confirm check-out (Paid in full)
-          </Button>
-        </div>
+                <Input
+                  label="Extra amount (₹)"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={extraAmount}
+                  onChange={(e) => setExtraAmount(e.target.value)}
+                  className="bg-white tabular-nums"
+                />
+
+                <p className="text-[11px] text-amber-900/80">
+                  Enter 0 for no charge. Any amount above ₹0 is added to the bill as{' '}
+                  <strong>&quot;Late check-out charge&quot;</strong> (GST-inclusive, same as room price).
+                </p>
+              </div>
+            )}
+
+            {/* Bill Summary & Payment Section shown during check-out */}
+            <div className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/40 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <ReceiptText className="h-4 w-4 text-teal-700" />
+                  <span>Bill Summary &amp; Payment</span>
+                </div>
+                {isNonBill && <Badge tone="amber">Non-Bill · GST 0%</Badge>}
+              </div>
+
+              {loadingBill ? (
+                <div className="flex items-center gap-2 py-3 text-xs text-slate-600">
+                  <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
+                  Loading bill details...
+                </div>
+              ) : billLoadError ? (
+                <p className="text-xs text-rose-700">{billLoadError}</p>
+              ) : bill && liveBill ? (
+                <>
+                  <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3 text-xs tabular-nums">
+                    <div className="flex justify-between text-slate-700">
+                      <span>
+                        Room charges ({liveBill.nights} {liveBill.nights === 1 ? 'night' : 'nights'} ×{' '}
+                        {formatINR(bill.roomPricePerNight, true)})
+                      </span>
+                      <span className="font-medium text-slate-900">
+                        {formatINR(liveBill.roomSubtotal, true)}
+                      </span>
+                    </div>
+                    {bill.extraChargesTotal > 0 && (
+                      <div className="flex justify-between text-slate-700">
+                        <span>Existing extra charges</span>
+                        <span className="font-medium text-slate-900">
+                          {formatINR(bill.extraChargesTotal, true)}
+                        </span>
+                      </div>
+                    )}
+                    {isLate && parsedExtra > 0 && (
+                      <div className="flex justify-between text-amber-800">
+                        <span>Late check-out charge</span>
+                        <span className="font-semibold">{formatINR(parsedExtra, true)}</span>
+                      </div>
+                    )}
+                    {liveBill.discount > 0 && (
+                      <div className="flex justify-between text-emerald-700">
+                        <span>Discount</span>
+                        <span>− {formatINR(liveBill.discount, true)}</span>
+                      </div>
+                    )}
+                    <div className="border-t border-slate-100 pt-1.5 text-slate-500">
+                      <div className="flex justify-between">
+                        <span>Taxable amount</span>
+                        <span>{formatINR(liveBill.taxableAmount, true)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>
+                          CGST ({isNonBill ? 0 : liveBill.taxRate / 2}%) + SGST (
+                          {isNonBill ? 0 : liveBill.taxRate / 2}%)
+                        </span>
+                        <span>{formatINR(liveBill.taxAmount, true)}</span>
+                      </div>
+                    </div>
+                    <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
+                      <span>Grand Total</span>
+                      <span>{formatINR(liveBill.totalAmount, true)}</span>
+                    </div>
+                    {advanceAlreadyPaid > 0 && (
+                      <div className="flex justify-between text-[11px] text-emerald-700">
+                        <span>Reservation advance already paid</span>
+                        <span className="font-semibold">− {formatINR(advanceAlreadyPaid, true)}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <Input
+                    label="Discount (₹)"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={discountInput}
+                    onChange={(e) => setDiscountInput(e.target.value)}
+                    className="bg-white tabular-nums"
+                  />
+
+                  <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs tabular-nums">
+                    <div>
+                      <p className="font-semibold text-emerald-900">
+                        {advanceAlreadyPaid > 0
+                          ? 'Remaining to collect in full'
+                          : 'Full amount to collect at check-out'}
+                      </p>
+                      <p className="text-[11px] text-emerald-800/80">
+                        Entire amount must be paid — no balance kept after check-out.
+                      </p>
+                    </div>
+                    <span className="text-base font-bold text-emerald-800">
+                      {formatINR(payableNow, true)}
+                    </span>
+                  </div>
+                </>
+              ) : null}
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
+              <Button variant="secondary" onClick={onClose} disabled={saving}>
+                Cancel
+              </Button>
+              <Button type="submit" isLoading={saving}>
+                Confirm check-out (Paid in full)
+              </Button>
+            </div>
+          </>
+        )}
       </form>
     </Modal>
   );

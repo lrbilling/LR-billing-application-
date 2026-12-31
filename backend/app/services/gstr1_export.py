@@ -600,8 +600,8 @@ def generate_gstr1_xlsx(data: dict[str, Any]) -> bytes:
     ws_cdnr = wb.create_sheet("cdnr")
     ws_cdnr["A1"] = "Summary For CDNR"
     ws_cdnr["A1"].font = title_font
-    ws_cdnr.append(["No. of Recipients", "No. of Notes", "", "", "", "", "", "", "Total Note Value", "", "", "Total Taxable Value", "Total Cess"])
-    ws_cdnr.append([0, 0, "", "", "", "", "", "", 0, "", "", 0, 0])
+    ws_cdnr.append(["No. of Recipients", "No. of Notes", "", "", "", "", "", "Total Note Value", "", "", "Total Taxable Value", "Total Cess", ""])
+    ws_cdnr.append([0, 0, "", "", "", "", "", 0, "", "", 0, 0, ""])
     ws_cdnr.append([
         "GSTIN/UIN of Recipient", "Receiver Name", "Note Number", "Note Date", "Note Type",
         "Place Of Supply", "Reverse Charge", "Note Supply Type", "Note Value",

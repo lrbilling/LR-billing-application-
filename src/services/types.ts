@@ -10,6 +10,7 @@ import type {
   CreateReservationInput,
   DashboardAnalytics,
   DashboardSummary,
+  ExtendStayInput,
   Guest,
   IdAutofillInput,
   IdAutofillResult,
@@ -23,6 +24,7 @@ import type {
   RoomMaintenance,
   RoomMaintenanceCreateInput,
   RoomMaintenanceFixInput,
+  StayExtension,
   UpdateBillInput,
   UpdateBookingDatesInput,
   UpdateReservationInput,
@@ -94,6 +96,11 @@ export interface ApiService {
   ): Promise<{ booking: Booking; bill: Bill | null }>;
   checkInBooking(bookingId: string, input?: ReservationCheckInInput): Promise<Booking>;
   checkOutBooking(bookingId: string, input?: CheckOutBookingInput): Promise<Booking>;
+  extendBooking(
+    bookingId: string,
+    input: ExtendStayInput,
+  ): Promise<{ booking: Booking; bill: Bill | null }>;
+  getBookingExtensions(bookingId: string): Promise<StayExtension[]>;
   decideNonChargeable(
     bookingId: string,
     approved: boolean,
