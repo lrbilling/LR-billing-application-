@@ -420,6 +420,7 @@ export interface ExtendAvailabilityResponse {
   assignedRooms: ExtendAvailabilityRoom[];
   freeRooms: ExtendAvailabilityRoom[];
   byType: WalkInRoomTypeMeta[];
+  totals?: WalkInRoomTypeTotals;
 }
 
 export interface UpdateBookingDatesInput {

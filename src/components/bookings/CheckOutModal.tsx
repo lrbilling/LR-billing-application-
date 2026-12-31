@@ -42,6 +42,7 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
   const [extensions, setExtensions] = useState<StayExtension[]>([]);
   const [extendAvail, setExtendAvail] = useState<ExtendAvailabilityResponse | null>(null);
   const [selectedExtendRoomIds, setSelectedExtendRoomIds] = useState<string[]>([]);
+  const [extendRoomLimitError, setExtendRoomLimitError] = useState<string | null>(null);
   const [loadingExtendAvail, setLoadingExtendAvail] = useState(false);
   const [extendAvailError, setExtendAvailError] = useState<string | null>(null);
   const [bill, setBill] = useState<Bill | null>(null);
@@ -64,6 +65,7 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
     setExtensions([]);
     setExtendAvail(null);
     setSelectedExtendRoomIds([]);
+    setExtendRoomLimitError(null);
     setExtendAvailError(null);
     setBill(null);
     setBillLoadError(null);
@@ -169,6 +171,7 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
     let active = true;
     setLoadingExtendAvail(true);
     setExtendAvailError(null);
+    setExtendRoomLimitError(null);
     api
       .getExtendAvailability(booking.id, extendDate)
       .then((res) => {
@@ -217,15 +220,36 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
 
   const toggleExtendRoom = (roomId: string) => {
     setError(null);
+    setExtendRoomLimitError(null);
     setSelectedExtendRoomIds((prev) => {
       if (prev.includes(roomId)) {
         return prev.filter((id) => id !== roomId);
+      }
+      const target = extendAvail?.freeRooms.find((r) => r.id === roomId);
+      const meta = target ? extendAvail?.byType.find((m) => m.roomType === target.type) : undefined;
+      if (target && meta) {
+        const selectedOfType = prev.filter((id) => {
+          const r = extendAvail?.freeRooms.find((x) => x.id === id);
+          return r?.type === target.type;
+        }).length;
+        if (selectedOfType >= meta.selectableCount) {
+          const held = meta.heldForReservations;
+          setExtendRoomLimitError(
+            held > 0
+              ? `${held} ${target.type} ${held === 1 ? 'room is' : 'rooms are'} reserved for these dates. You can select only ${meta.selectableCount}.`
+              : `Only ${meta.selectableCount} ${target.type} ${meta.selectableCount === 1 ? 'room is' : 'rooms are'} free for these dates.`,
+          );
+          return prev;
+        }
       }
       if (requiredRoomCount === 1) {
         return [roomId];
       }
       if (prev.length >= requiredRoomCount) {
-        return [...prev.slice(1), roomId];
+        setExtendRoomLimitError(
+          `Deselect one room first to switch to a different room (need ${requiredRoomCount} total).`,
+        );
+        return prev;
       }
       return [...prev, roomId];
     });
@@ -554,6 +578,104 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                   )}
                 </div>
 
+                {extendAvail.extraNights > 0 && extendAvail.byType.length > 0 && (() => {
+                  const totals = extendAvail.totals ?? {
+                    totalFree: extendAvail.byType.reduce((s, m) => s + m.totalFree, 0),
+                    maintenanceCount: extendAvail.byType.reduce(
+                      (s, m) => s + (m.maintenanceCount ?? 0),
+                      0,
+                    ),
+                    heldForReservations: extendAvail.byType.reduce(
+                      (s, m) => s + m.heldForReservations,
+                      0,
+                    ),
+                    selectableCount: extendAvail.byType.reduce(
+                      (s, m) => s + m.selectableCount,
+                      0,
+                    ),
+                  };
+                  const reservedTypes = extendAvail.byType.filter(
+                    (m) => m.heldForReservations > 0,
+                  );
+                  return (
+                    <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] tabular-nums text-slate-800">
+                      <div className="font-semibold text-slate-900">
+                        Total — Free: {totals.totalFree}
+                        {(totals.maintenanceCount ?? 0) > 0
+                          ? `, Maintenance: ${totals.maintenanceCount}`
+                          : ''}
+                        , Reserved:{' '}
+                        <span
+                          className={
+                            totals.heldForReservations > 0 ? 'text-amber-800' : 'text-slate-900'
+                          }
+                        >
+                          {totals.heldForReservations}
+                        </span>
+                        , You can book:{' '}
+                        <span
+                          className={
+                            totals.selectableCount === 0 ? 'text-rose-700' : 'text-emerald-700'
+                          }
+                        >
+                          {totals.selectableCount}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
+                        {extendAvail.byType.map((m) => (
+                          <span key={m.roomType}>
+                            <strong className="text-slate-800">{m.roomType}:</strong> Free:{' '}
+                            {m.totalFree}
+                            {(m.maintenanceCount ?? 0) > 0
+                              ? `, Maint: ${m.maintenanceCount}`
+                              : ''}
+                            , Reserved:{' '}
+                            <span
+                              className={
+                                m.heldForReservations > 0
+                                  ? 'font-bold text-amber-800'
+                                  : ''
+                              }
+                            >
+                              {m.heldForReservations}
+                            </span>
+                            , You can book:{' '}
+                            <span
+                              className={
+                                m.selectableCount === 0
+                                  ? 'font-bold text-rose-700'
+                                  : 'font-bold text-emerald-700'
+                              }
+                            >
+                              {m.selectableCount}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                      {reservedTypes.length > 0 && (
+                        <div className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] font-medium text-amber-900">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                          <span>
+                            {reservedTypes
+                              .map(
+                                (m) =>
+                                  `${m.heldForReservations} ${m.roomType} ${m.heldForReservations === 1 ? 'room is' : 'rooms are'} reserved for these extended dates (you can select max ${m.selectableCount}).`,
+                              )
+                              .join(' ')}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {extendRoomLimitError && (
+                  <div className="flex items-start gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                    <span>{extendRoomLimitError}</span>
+                  </div>
+                )}
+
                 {extendAvail.extraNights > 0 && extendAvail.assignedRooms.length > 0 && (
                   <div className="space-y-1.5 border-t border-black/10 pt-2">
                     <p className="text-[11px] font-semibold text-slate-700">
@@ -672,19 +794,19 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                                       <button
                                         key={r.id}
                                         type="button"
-                                        disabled={atTypeLimit}
                                         onClick={() => toggleExtendRoom(r.id)}
+                                        aria-disabled={atTypeLimit}
                                         title={
                                           atTypeLimit
                                             ? `Only ${selectableLimit} ${roomType} room(s) can be selected (${meta?.heldForReservations ?? 0} reserved)`
                                             : `${r.type}${r.pricePerNight ? ` · ${formatINR(r.pricePerNight, false)}/night` : ''}`
                                         }
-                                        className={`cursor-pointer rounded-md border px-2 py-1 text-[11px] font-medium tabular-nums transition ${
+                                        className={`rounded-md border px-2 py-1 text-[11px] font-medium tabular-nums transition ${
                                           isSelected
-                                            ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
+                                            ? 'cursor-pointer border-teal-700 bg-teal-700 text-white shadow-xs'
                                             : atTypeLimit
                                               ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through'
-                                              : 'border-slate-300 bg-white text-slate-800 hover:border-teal-500 hover:bg-teal-50'
+                                              : 'cursor-pointer border-slate-300 bg-white text-slate-800 hover:border-teal-500 hover:bg-teal-50'
                                         }`}
                                       >
                                         {r.number}

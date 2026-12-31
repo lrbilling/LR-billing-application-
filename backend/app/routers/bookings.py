@@ -51,6 +51,7 @@ from app.services.availability import (
     find_maintenance_blocking_stay,
     find_overlapping_booking,
     format_reserved_limit_message,
+    summarize_walk_in_meta,
 )
 from app.services.billing import (
     compute_inclusive_bill_paise,
@@ -1595,6 +1596,7 @@ def get_extend_availability(
             for r in free_rooms
         ],
         "byType": meta_by_type,
+        "totals": summarize_walk_in_meta(meta_by_type),
     }
 
 
