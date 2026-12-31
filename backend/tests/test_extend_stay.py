@@ -432,6 +432,42 @@ def test_extend_to_reservation_checkin_day_counts_reservation(client: TestClient
     assert r2["id"]
 
 
+def test_range_availability_reports_checkout_time_turnover_notice(client: TestClient) -> None:
+    """When a guest checks out on Jan 14 at 11:00, reserving Jan 14 warns 1 room is free only after 11:00."""
+    r1 = client.post(
+        "/api/rooms",
+        json={"number": "3101", "type": "3 Bedroom", "pricePerNight": "2700"},
+    ).json()
+    client.post(
+        "/api/rooms",
+        json={"number": "3102", "type": "3 Bedroom", "pricePerNight": "2700"},
+    )
+    today = date.today()
+    d2 = today + timedelta(days=2)
+    d3 = today + timedelta(days=3)
+
+    _create_walk_in(
+        client,
+        room_id=r1["id"],
+        guest_name="Staying Guest",
+        guest_phone="9876502222",
+        check_in=today,
+        check_out=d2,
+    )
+
+    resp = client.get(
+        f"/api/availability/range?checkInDate={d2.isoformat()}&checkOutDate={d3.isoformat()}"
+    )
+    assert resp.status_code == 200, resp.text
+    by_type = {x["roomType"]: x for x in resp.json()["byType"]}
+    br3 = by_type["3 Bedroom"]
+    assert br3["minAvailable"] == 2
+    assert br3["checkingOutOnCheckIn"] == 1
+    assert br3["availableAllDay"] == 1
+    assert br3["latestCheckOutTime"] == "11:00"
+    assert br3["departingRoomNumbers"] == ["3101"]
+
+
 def test_extend_stay_validation_errors(client: TestClient) -> None:
     room = client.post(
         "/api/rooms",

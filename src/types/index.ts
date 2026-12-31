@@ -229,6 +229,10 @@ export interface RangeRoomTypeAvailability {
   maxOccupied: number;
   maxReserved: number;
   maxMaintenance?: number;
+  checkingOutOnCheckIn?: number;
+  availableAllDay?: number;
+  latestCheckOutTime?: string | null;
+  departingRoomNumbers?: string[];
 }
 
 export interface RangeAvailability {

@@ -11,8 +11,9 @@ import {
   type RoomType,
   type RoomTypeCount,
 } from '../../types';
+import { AlertTriangle } from 'lucide-react';
 import { formatINR } from '../../utils/currency';
-import { addDaysISO, calculateNights, getTodayIST } from '../../utils/dates';
+import { addDaysISO, calculateNights, formatDateDDMMYYYY, getTodayIST } from '../../utils/dates';
 import { getPhoneValidationError, normalizePhone, type CountryCode } from '../../utils/validation';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -410,11 +411,21 @@ export function ReservationModal({
                       if ((avail.maxMaintenance ?? 0) > 0) {
                         reasons.push(`${avail.maxMaintenance} maint.`);
                       }
+                      const depCount = avail.checkingOutOnCheckIn ?? 0;
+                      const allDayCount = avail.availableAllDay ?? Math.max(0, avail.minAvailable - depCount);
+                      const coTime = avail.latestCheckOutTime || '11:00';
                       return (
-                        <p className={`text-[11px] tabular-nums ${isOver ? 'font-semibold text-rose-700' : 'text-slate-500'}`}>
-                          {avail.minAvailable} / {avail.total} free
-                          {reasons.length > 0 ? ` (${reasons.join(' · ')})` : ''}
-                        </p>
+                        <div className="space-y-0.5">
+                          <p className={`text-[11px] tabular-nums ${isOver ? 'font-semibold text-rose-700' : 'text-slate-500'}`}>
+                            {avail.minAvailable} / {avail.total} free
+                            {reasons.length > 0 ? ` (${reasons.join(' · ')})` : ''}
+                          </p>
+                          {depCount > 0 && (
+                            <p className="text-[10px] font-medium tabular-nums text-amber-800">
+                              {allDayCount} all day · {depCount} after {coTime}
+                            </p>
+                          )}
+                        </div>
                       );
                     })()}
                   </div>
@@ -431,6 +442,42 @@ export function ReservationModal({
               );
             })}
           </div>
+          {rangeInfo && nights > 0 && (() => {
+            const departingTypes = rangeInfo.byType.filter(
+              (x) => (x.checkingOutOnCheckIn ?? 0) > 0,
+            );
+            if (departingTypes.length === 0) return null;
+            return (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                <div className="space-y-0.5">
+                  <p className="font-semibold">
+                    Check-out notice for {formatDateDDMMYYYY(checkInDate)}
+                  </p>
+                  {departingTypes.map((dt) => {
+                    const dep = dt.checkingOutOnCheckIn ?? 0;
+                    const allDay = dt.availableAllDay ?? Math.max(0, dt.minAvailable - dep);
+                    const coTime = dt.latestCheckOutTime || '11:00';
+                    const rmLabel =
+                      dt.departingRoomNumbers && dt.departingRoomNumbers.length > 0
+                        ? ` (Room ${dt.departingRoomNumbers.join(', ')})`
+                        : '';
+                    return (
+                      <p key={dt.roomType} className="leading-snug text-amber-900">
+                        <strong>{dt.roomType}:</strong> {dep}{' '}
+                        {dep === 1 ? 'room is' : 'rooms are'} booked until{' '}
+                        <strong>{coTime}</strong>
+                        {rmLabel}. Only <strong>{allDay}</strong>{' '}
+                        {allDay === 1 ? 'is' : 'are'} free for the full day — you can reserve the{' '}
+                        {dep === 1 ? 'remaining room' : `other ${dep} rooms`} for arrival{' '}
+                        <strong>after {coTime} only</strong>.
+                      </p>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">

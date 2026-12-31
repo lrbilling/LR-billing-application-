@@ -371,12 +371,57 @@ def compute_min_availability_for_range(
                 "maxOccupied": 0,
                 "maxReserved": 0,
                 "maxMaintenance": 0,
+                "checkingOutOnCheckIn": 0,
+                "availableAllDay": 0,
+                "latestCheckOutTime": None,
+                "departingRoomNumbers": [],
             }
             for rtype, tot in totals.items()
         ]
 
     last_night = check_out_date - timedelta(days=1)
     daily = compute_daily_availability(db, check_in_date, last_night, exclude_booking_id)
+
+    # Detect active stays/reservations checking OUT on check_in_date so staff know
+    # those rooms are only free AFTER their scheduled check-out time (e.g. 11:00 AM),
+    # not for early-morning (e.g. 1:00 AM) arrivals!
+    departing_stmt = (
+        select(Booking)
+        .options(
+            joinedload(Booking.room),
+            joinedload(Booking.assigned_rooms).joinedload(BookingRoom.room),
+            joinedload(Booking.reservation_room_types),
+        )
+        .where(
+            Booking.status.in_(ACTIVE_HOLD_STATUSES),
+            Booking.check_out_date == check_in_date,
+        )
+    )
+    if exclude_booking_id:
+        departing_stmt = departing_stmt.where(Booking.id != exclude_booking_id)
+    departing_bookings = list(db.execute(departing_stmt).unique().scalars().all())
+
+    departing_count_by_type: dict[str, int] = defaultdict(int)
+    departing_latest_time_by_type: dict[str, str] = {}
+    departing_rooms_by_type: dict[str, list[str]] = defaultdict(list)
+
+    for bk in departing_bookings:
+        co_time = (bk.check_out_time or "11:00").strip()[:5]
+        assigned = booking_assigned_rooms(bk)
+        if assigned:
+            for r in assigned:
+                departing_count_by_type[r.type] += 1
+                if r.number not in departing_rooms_by_type[r.type]:
+                    departing_rooms_by_type[r.type].append(r.number)
+                prev_t = departing_latest_time_by_type.get(r.type)
+                if not prev_t or co_time > prev_t:
+                    departing_latest_time_by_type[r.type] = co_time
+        else:
+            for rt, cnt in _booking_room_counts_by_type(bk).items():
+                departing_count_by_type[rt] += cnt
+                prev_t = departing_latest_time_by_type.get(rt)
+                if not prev_t or co_time > prev_t:
+                    departing_latest_time_by_type[rt] = co_time
 
     summary_map: dict[str, dict] = {}
     for d in daily:
@@ -404,6 +449,15 @@ def compute_min_availability_for_range(
                 summary_map[rt]["maxMaintenance"] = max(
                     summary_map[rt]["maxMaintenance"], item.get("maintenance", 0)
                 )
+
+    for rt, entry in summary_map.items():
+        dep_cnt = departing_count_by_type.get(rt, 0)
+        # Only rooms genuinely free on check-in day are reduced by departing turnovers
+        capped_dep = min(dep_cnt, entry["minAvailable"])
+        entry["checkingOutOnCheckIn"] = capped_dep
+        entry["availableAllDay"] = max(0, entry["minAvailable"] - capped_dep)
+        entry["latestCheckOutTime"] = departing_latest_time_by_type.get(rt) if capped_dep > 0 else None
+        entry["departingRoomNumbers"] = sorted(departing_rooms_by_type.get(rt, [])) if capped_dep > 0 else []
 
     return list(summary_map.values())
 
