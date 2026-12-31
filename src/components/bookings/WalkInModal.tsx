@@ -480,7 +480,7 @@ export function WalkInModal({
       setError('Enter valid HH:MM times.');
       return;
     }
-    if (bookedThrough === 'Other' && !bookedThroughOther.trim()) {
+    if (isCheckIn && bookedThrough === 'Other' && !bookedThroughOther.trim()) {
       setError("Specify the booking website when choosing 'Other'.");
       return;
     }
@@ -539,8 +539,8 @@ export function WalkInModal({
           checkInTime,
           checkOutDate,
           checkOutTime,
-          bookedThrough,
-          bookedThroughOther: bookedThrough === 'Other' ? bookedThroughOther.trim() : undefined,
+          bookedThrough: 'Walk-in',
+          bookedThroughOther: undefined,
           bookingType,
           nonChargeableReason: isNc ? nonChargeableReason.trim() : undefined,
           pricePerNightOverride: parsedOverride,
@@ -874,33 +874,40 @@ export function WalkInModal({
 
         {/* Source & Booking Type */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-2">
-            <div className="space-y-1.5">
-              <label htmlFor="walkin-src" className="block text-sm font-medium text-slate-700">
-                Booking Website
-              </label>
-              <select
-                id="walkin-src"
-                value={bookedThrough}
-                onChange={(e) => setBookedThrough(e.target.value)}
-                className="block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-              >
-                {sources.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
+          {isCheckIn ? (
+            <div className="space-y-2">
+              <div className="space-y-1.5">
+                <label htmlFor="walkin-src" className="block text-sm font-medium text-slate-700">
+                  Booked Through
+                </label>
+                <select
+                  id="walkin-src"
+                  value={bookedThrough}
+                  onChange={(e) => setBookedThrough(e.target.value)}
+                  className="block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                >
+                  {sources.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {bookedThrough === 'Other' && (
+                <Input
+                  label="Specify Source"
+                  value={bookedThroughOther}
+                  onChange={(e) => setBookedThroughOther(e.target.value)}
+                  required
+                />
+              )}
             </div>
-            {bookedThrough === 'Other' && (
-              <Input
-                label="Specify Source"
-                value={bookedThroughOther}
-                onChange={(e) => setBookedThroughOther(e.target.value)}
-                required
-              />
-            )}
-          </div>
+          ) : (
+            <div className="flex flex-col justify-center rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+              <span className="text-[11px] font-medium text-slate-500 uppercase">Booking Source</span>
+              <span className="mt-0.5 text-sm font-semibold text-slate-900">Walk-in</span>
+            </div>
+          )}
 
           <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
             <div className="flex items-center justify-between">

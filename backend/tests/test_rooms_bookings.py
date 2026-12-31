@@ -265,8 +265,8 @@ def test_new_booking_fields_phone_validation_and_admin_sources(
     )
     assert bad_local.status_code == 422
 
-    # Booked through 'Other' without text rejected
-    bad_other = client.post(
+    # Walk-in bookings are always stored as direct "Walk-in" (no website dropdown).
+    walkin_ok = client.post(
         "/api/bookings",
         json={
             "guestName": "Other Guest",
@@ -278,9 +278,48 @@ def test_new_booking_fields_phone_validation_and_admin_sources(
             "bookedThroughOther": "",
         },
     )
-    assert bad_other.status_code == 400
+    assert walkin_ok.status_code == 201, walkin_ok.text
+    assert walkin_ok.json()["booking"]["bookedThrough"] == "Walk-in"
+    assert walkin_ok.json()["booking"]["bookedThroughOther"] is None
 
-    # Foreign guest with country code + all new fields accepted
+    # Reservation booked through 'Other' without text rejected (400)
+    bad_res_other = client.post(
+        "/api/reservations",
+        json={
+            "guestName": "Other Res Guest",
+            "guestPhone": "9876543211",
+            "checkInDate": (today + timedelta(days=5)).isoformat(),
+            "checkOutDate": (today + timedelta(days=6)).isoformat(),
+            "roomType": "2 Bedroom",
+            "numRooms": 1,
+            "agreedTotal": "2200",
+            "bookedThrough": "Other",
+            "bookedThroughOther": "",
+        },
+    )
+    assert bad_res_other.status_code == 400
+
+    # Reservation stores chosen OTA / Other source cleanly
+    res_other = client.post(
+        "/api/reservations",
+        json={
+            "guestName": "Sarah Res",
+            "guestPhone": "+44 7911123456",
+            "checkInDate": (today + timedelta(days=7)).isoformat(),
+            "checkOutDate": (today + timedelta(days=9)).isoformat(),
+            "roomType": "2 Bedroom",
+            "numRooms": 1,
+            "agreedTotal": "4400",
+            "bookedThrough": "Other",
+            "bookedThroughOther": "Corporate Referral",
+        },
+    )
+    assert res_other.status_code == 201, res_other.text
+    assert res_other.json()["bookedThrough"] == "Other"
+    assert res_other.json()["bookedThroughOther"] == "Corporate Referral"
+
+    # Foreign guest walk-in with all fields accepted (stored as Walk-in)
+    room2 = _create_room(client, number="206", price="2200")
     ok = client.post(
         "/api/bookings",
         json={
@@ -290,13 +329,11 @@ def test_new_booking_fields_phone_validation_and_admin_sources(
             "guestAddress": "London, UK",
             "numPersons": 3,
             "idChecked": True,
-            "roomId": room["id"],
+            "roomId": room2["id"],
             "checkInDate": today.isoformat(),
             "checkInTime": "14:30",
             "checkOutDate": (today + timedelta(days=2)).isoformat(),
             "checkOutTime": "10:00",
-            "bookedThrough": "Other",
-            "bookedThroughOther": "Corporate Referral",
         },
     )
     assert ok.status_code == 201, ok.text
@@ -306,11 +343,11 @@ def test_new_booking_fields_phone_validation_and_admin_sources(
     assert bk["numDays"] == 2
     assert bk["checkInTime"] == "14:30"
     assert bk["checkOutTime"] == "10:00"
-    assert bk["bookedThrough"] == "Other"
-    assert bk["bookedThroughOther"] == "Corporate Referral"
+    assert bk["bookedThrough"] == "Walk-in"
+    assert bk["bookedThroughOther"] is None
     assert bk["billNumber"] == bill["invoiceNumber"]
     assert bill["numPersons"] == 3
-    assert bill["bookedThroughOther"] == "Corporate Referral"
+    assert bill["bookedThrough"] == "Walk-in"
 
     # Admin edits bookingSources; Staff blocked (403)
     settings_data = client.get("/api/settings").json()

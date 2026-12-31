@@ -514,6 +514,10 @@ def create_reservation(
     per_night_approx = agreed_paise // (nights * max(1, total_rooms))
     now = datetime.now(timezone.utc)
 
+    res_booked_through, res_booked_through_other = _normalize_booked_through(
+        payload.booked_through or "Phone call",
+        payload.booked_through_other,
+    )
     booking = Booking(
         id=f"bk-{uuid.uuid4().hex[:10]}",
         booking_code=_next_booking_code(db),
@@ -531,12 +535,8 @@ def create_reservation(
         check_in_time="12:00",
         check_out_date=payload.check_out_date,
         check_out_time="11:00",
-        booked_through=(payload.booked_through or "Phone call").strip() or "Phone call",
-        booked_through_other=(
-            payload.booked_through_other.strip()
-            if (payload.booked_through or "").strip().lower() == "other" and payload.booked_through_other
-            else None
-        ),
+        booked_through=res_booked_through,
+        booked_through_other=res_booked_through_other,
         booking_type="billing",
         price_per_night_paise=per_night_approx,
         status="reserved",
@@ -668,12 +668,12 @@ def update_reservation(
     nights = max(1, (payload.check_out_date - payload.check_in_date).days)
     booking.price_per_night_paise = agreed_paise // (nights * max(1, total_rooms))
     if payload.booked_through is not None and payload.booked_through.strip():
-        booking.booked_through = payload.booked_through.strip()
-        booking.booked_through_other = (
-            payload.booked_through_other.strip()
-            if booking.booked_through.lower() == "other" and payload.booked_through_other
-            else None
+        bt, bt_other = _normalize_booked_through(
+            payload.booked_through,
+            payload.booked_through_other,
         )
+        booking.booked_through = bt
+        booking.booked_through_other = bt_other
     booking.notes = payload.notes.strip() if payload.notes else None
     booking.updated_at = datetime.now(timezone.utc)
 
@@ -833,10 +833,8 @@ def create_booking(
             detail="Check-out date must be after the check-in date.",
         )
 
-    booked_through, booked_through_other = _normalize_booked_through(
-        payload.booked_through,
-        payload.booked_through_other,
-    )
+    # Walk-in bookings are always direct desk arrivals.
+    booked_through, booked_through_other = "Walk-in", None
 
     requested_ids = list(payload.room_ids or [])
     if not requested_ids and payload.room_id:
@@ -1168,8 +1166,11 @@ def check_in_booking(
             address=payload.guest_address,
             gstin=norm_gstin,
         )
+        raw_src = (payload.booked_through or "").strip() or (booking.booked_through or "Phone call")
+        if raw_src == "Phone":
+            raw_src = "Phone call"
         booked_through, booked_through_other = _normalize_booked_through(
-            payload.booked_through,
+            raw_src,
             payload.booked_through_other,
         )
         booking.guest_id = guest.id
