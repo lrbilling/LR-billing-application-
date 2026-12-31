@@ -285,6 +285,9 @@ export function WalkInModal({
           setGuestName((prev) => prev || found.name);
           setGuestAddress((prev) => prev || (found.address ?? ''));
           setGuestGstin((prev) => prev || (found.gstin ?? ''));
+          if (found.gender && found.gender !== 'not_specified') {
+            setGender((prev) => (prev === 'not_specified' ? found.gender! : prev));
+          }
         } else {
           setReturningGuest(null);
         }
@@ -702,6 +705,7 @@ export function WalkInModal({
                 setGuestName(found.name);
                 setGuestAddress(found.address ?? '');
                 setGuestGstin(found.gstin ?? '');
+                setGender(found.gender || 'not_specified');
               }}
               required
             />

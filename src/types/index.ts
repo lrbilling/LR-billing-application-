@@ -92,6 +92,7 @@ export interface Guest {
   phone: string;
   address?: string;
   gstin?: string;
+  gender?: Gender;
   createdAt: string;
 }
 

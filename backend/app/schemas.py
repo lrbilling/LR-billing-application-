@@ -164,6 +164,7 @@ class GuestOut(CamelModel):
     phone: str
     address: Optional[str] = None
     gstin: Optional[str] = None
+    gender: Gender = "not_specified"
     created_at: date
 
 

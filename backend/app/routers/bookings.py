@@ -262,11 +262,17 @@ def _upsert_guest(
     phone: str,
     address: Optional[str] = None,
     gstin: Optional[str] = None,
+    gender: Optional[str] = None,
     preserve_existing_address: bool = False,
 ) -> Guest:
     digits = phone_digits_only(phone)
     candidates = phone_lookup_candidates(phone)
     norm_gstin = _normalize_gstin(gstin)
+    norm_gender = (
+        gender
+        if gender in ("male", "female", "other")
+        else None
+    )
     guest = (
         db.execute(select(Guest).where(Guest.phone_digits.in_(candidates))).scalars().first()
         if candidates
@@ -279,6 +285,8 @@ def _upsert_guest(
             guest.address = address.strip() if address else None
         if norm_gstin is not None:
             guest.gstin = norm_gstin
+        if norm_gender is not None:
+            guest.gender = norm_gender
     else:
         guest = Guest(
             id=f"guest-{uuid.uuid4().hex[:10]}",
@@ -287,6 +295,7 @@ def _upsert_guest(
             phone_digits=digits,
             address=address.strip() if address else None,
             gstin=norm_gstin,
+            gender=norm_gender or "not_specified",
             created_at=date.today(),
         )
         db.add(guest)
@@ -857,6 +866,7 @@ def create_booking(
         phone=payload.guest_phone,
         address=payload.guest_address,
         gstin=norm_gstin,
+        gender=payload.gender,
     )
 
     now = datetime.now(timezone.utc)
@@ -1061,6 +1071,8 @@ def update_booking_dates(
         booking.booking_date = payload.booking_date
     if payload.gender is not None:
         booking.gender = payload.gender
+        if booking.guest and payload.gender in ("male", "female", "other"):
+            booking.guest.gender = payload.gender
     if payload.num_persons is not None:
         booking.num_persons = payload.num_persons
     if payload.check_in_time is not None:
@@ -1168,6 +1180,7 @@ def check_in_booking(
             phone=payload.guest_phone,
             address=payload.guest_address,
             gstin=norm_gstin,
+            gender=payload.gender,
         )
         raw_src = (payload.booked_through or "").strip() or (booking.booked_through or "Phone call")
         if raw_src == "Phone":

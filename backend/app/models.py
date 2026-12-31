@@ -115,6 +115,8 @@ class Guest(Base):
     phone_digits: Mapped[str] = mapped_column(String(20), unique=True, nullable=False, index=True)
     address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     gstin: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    # male | female | other | not_specified
+    gender: Mapped[str] = mapped_column(String(20), default="not_specified", nullable=False)
     created_at: Mapped[date] = mapped_column(Date, nullable=False)
 
     bookings: Mapped[list["Booking"]] = relationship("Booking", back_populates="guest")
