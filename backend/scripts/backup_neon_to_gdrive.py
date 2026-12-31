@@ -31,7 +31,8 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
@@ -371,6 +372,77 @@ def delete_drive_file(access_token: str, file_id: str) -> None:
         raise CloudBackupError(f"Failed deleting stale Drive file {file_id} (HTTP {exc.code}): {err_body[:300]}") from exc
 
 
+def record_backup_notification(
+    pg_env_vars: dict[str, str],
+    *,
+    kind: str,
+    icon: str,
+    message: str,
+    severity: str,
+    secrets: list[str],
+    is_admin_only: bool = True,
+    link_url: str = "/reports",
+) -> bool:
+    """
+    Best-effort insert into Neon's `app_notifications` table via `psql`
+    so Admin sees the daily backup status right in the in-app Notification Center.
+    Never raises or fails the backup job if notification insertion fails.
+    """
+    psql_bin = shutil.which("psql")
+    if not psql_bin:
+        _log("WARNING", "psql not found; skipping in-app notification.", secrets)
+        return False
+    ntf_id = f"ntf-{uuid.uuid4().hex[:12]}"
+    clean_msg = " ".join(str(message or "").split())[:235]
+    created_at_iso = datetime.now(timezone.utc).isoformat()
+    sql = (
+        "INSERT INTO app_notifications "
+        "(id, kind, icon, message, severity, link_url, is_admin_only, actor_user_id, created_at) "
+        "VALUES (:'id', :'kind', :'icon', :'message', :'severity', :'link_url', :'is_admin_only'::boolean, NULL, :'created_at'::timestamptz);"
+    )
+    env = os.environ.copy()
+    env.update(pg_env_vars)
+    try:
+        res = subprocess.run(
+            [
+                psql_bin,
+                "-X",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-v",
+                f"id={ntf_id}",
+                "-v",
+                f"kind={kind}",
+                "-v",
+                f"icon={icon}",
+                "-v",
+                f"message={clean_msg}",
+                "-v",
+                f"severity={severity}",
+                "-v",
+                f"link_url={link_url}",
+                "-v",
+                f"is_admin_only={'true' if is_admin_only else 'false'}",
+                "-v",
+                f"created_at={created_at_iso}",
+            ],
+            input=sql,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if res.returncode != 0:
+            _log("WARNING", f"Could not insert in-app notification: {res.stderr.strip()[:250]}", secrets)
+            return False
+        _log("INFO", f"In-app notification recorded ({kind}).", secrets)
+        return True
+    except Exception as exc:
+        _log("WARNING", f"Could not insert in-app notification: {exc}", secrets)
+        return False
+
+
 def main() -> int:
     direct_url = (os.environ.get("DIRECT_DATABASE_URL") or "").strip()
     client_id = (os.environ.get("GDRIVE_CLIENT_ID") or "").strip()
@@ -383,6 +455,7 @@ def main() -> int:
     force = (os.environ.get("FORCE_BACKUP") or "").strip().lower() in ("1", "true", "yes")
 
     secrets = [direct_url, client_id, client_secret, refresh_token, enc_key]
+    pg_env_vars: dict[str, str] = {}
 
     try:
         missing = [
@@ -506,15 +579,47 @@ def main() -> int:
             _log("INFO", "Retention: keeping all Drive backups forever (BACKUP_KEEP=0).", secrets)
 
         _log("SUCCEEDED", f"Daily encrypted Google Drive backup completed: {remote_name}", secrets)
+        record_backup_notification(
+            pg_env_vars,
+            kind="daily_backup_succeeded",
+            icon="check",
+            message=f"Daily backup completed successfully ({today_str})",
+            severity="success",
+            secrets=secrets,
+            is_admin_only=True,
+            link_url="/reports",
+        )
         return 0
 
     except CloudBackupError as exc:
         _log("FAILED", str(exc), secrets)
         _log("FAILED", "Existing Google Drive backups were NOT deleted.", secrets)
+        if pg_env_vars:
+            record_backup_notification(
+                pg_env_vars,
+                kind="daily_backup_failed",
+                icon="info",
+                message="Daily backup failed — please check GitHub Actions",
+                severity="error",
+                secrets=secrets,
+                is_admin_only=True,
+                link_url="/reports",
+            )
         return 1
     except Exception as exc:
         _log("FAILED", f"Unexpected error: {exc}", secrets)
         _log("FAILED", "Existing Google Drive backups were NOT deleted.", secrets)
+        if pg_env_vars:
+            record_backup_notification(
+                pg_env_vars,
+                kind="daily_backup_failed",
+                icon="info",
+                message="Daily backup failed — please check GitHub Actions",
+                severity="error",
+                secrets=secrets,
+                is_admin_only=True,
+                link_url="/reports",
+            )
         return 1
 
 

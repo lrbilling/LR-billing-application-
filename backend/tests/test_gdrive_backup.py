@@ -85,3 +85,34 @@ def test_backup_folder_path_year_month_week() -> None:
     assert gdrive.backup_folder_path(datetime(2027, 1, 7, 10, 0)) == ("2027", "01-January", "Week-1")
     assert gdrive.backup_folder_path(datetime(2027, 1, 8, 10, 0)) == ("2027", "01-January", "Week-2")
     assert gdrive.backup_folder_path(datetime(2027, 1, 22, 10, 0)) == ("2027", "01-January", "Week-4")
+
+
+def test_record_backup_notification_uses_psql_safely(monkeypatch) -> None:
+    captured: dict = {}
+
+    class FakeProc:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(cmd, input=None, env=None, **_kwargs):
+        captured["cmd"] = cmd
+        captured["input"] = input
+        captured["env"] = env
+        return FakeProc()
+
+    monkeypatch.setattr(gdrive.shutil, "which", lambda name: "/usr/bin/psql" if name == "psql" else None)
+    monkeypatch.setattr(gdrive.subprocess, "run", fake_run)
+
+    ok = gdrive.record_backup_notification(
+        {"PGHOST": "example.neon.tech", "PGDATABASE": "neondb"},
+        kind="daily_backup_succeeded",
+        icon="check",
+        message="Daily backup completed successfully (2026-12-31)",
+        severity="success",
+        secrets=[],
+    )
+    assert ok is True
+    assert "INSERT INTO app_notifications" in captured["input"]
+    assert "message=Daily backup completed successfully (2026-12-31)" in captured["cmd"]
+    assert "is_admin_only=true" in captured["cmd"]
+    assert captured["env"]["PGHOST"] == "example.neon.tech"
