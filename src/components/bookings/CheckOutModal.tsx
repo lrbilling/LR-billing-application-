@@ -683,8 +683,8 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                       )}
                       {turnoverEntries.length > 0 && (
                         <div className="rounded-md border border-sky-200 bg-sky-50 px-2 py-1.5 text-[11px] text-sky-900">
-                          <strong>Incoming on {formatDateDDMMYYYY(extendDate)}:</strong>{' '}
-                          {turnoverEntries.map(([rt, cnt]) => `${cnt}× ${rt}`).join(', ')} reserved checking in that day (guest must vacate by {extendTime || '11:00'}).
+                          <strong>Includes {formatDateDDMMYYYY(extendDate)} check-ins:</strong>{' '}
+                          {turnoverEntries.map(([rt, cnt]) => `${cnt}× ${rt}`).join(', ')} reserved starting that day (counted above because guests may arrive anytime).
                         </div>
                       )}
                     </div>

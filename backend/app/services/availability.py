@@ -414,6 +414,7 @@ def compute_walk_in_selectable_rooms(
     check_out_date: date,
     exclude_booking_id: Optional[str] = None,
     today: Optional[date] = None,
+    include_checkout_day_reservations: bool = False,
 ) -> tuple[list[Room], list[dict]]:
     """
     Returns (all_free_rooms, by_type_meta) for walk-ins / reservation check-in.
@@ -423,7 +424,10 @@ def compute_walk_in_selectable_rooms(
     - Never hides room numbers for unassigned reservations.
     - For each room type: selectableCount = max(0, totalFree - heldForReservations),
       where heldForReservations is the highest count held by UNASSIGNED `reserved`
-      bookings on any single night of the stay.
+      bookings on any single night of the stay (and, when
+      `include_checkout_day_reservations=True` for Extend Stay, ALSO includes
+      reservations starting on `check_out_date`, since reserved guests may arrive
+      any time on that date, e.g. 1 AM).
     - Passing `exclude_booking_id` releases that reservation's own held counts on check-in.
     """
     if check_out_date <= check_in_date:
@@ -437,6 +441,11 @@ def compute_walk_in_selectable_rooms(
         maint_by_room[m.room_id].append(m)
 
     stay_nights = iter_stay_nights(check_in_date, check_out_date)
+    res_check_end = (
+        check_out_date + timedelta(days=1) if include_checkout_day_reservations else check_out_date
+    )
+    res_nights = iter_stay_nights(check_in_date, res_check_end)
+
     free_rooms: list[Room] = []
     free_by_type: dict[str, list[Room]] = defaultdict(list)
     maint_count_by_type: dict[str, int] = defaultdict(int)
@@ -457,15 +466,16 @@ def compute_walk_in_selectable_rooms(
         free_by_type[room.type].append(room)
 
     # Calculate max UNASSIGNED reserved hold per room type across every night of the stay
+    # (and check-out day itself when include_checkout_day_reservations=True for Extend Stay).
     active = _load_active_bookings_overlapping(
-        db, check_in_date, check_out_date, exclude_booking_id=exclude_booking_id
+        db, check_in_date, res_check_end, exclude_booking_id=exclude_booking_id
     )
     unassigned_res = [
         bk for bk in active if bk.status == "reserved" and not booking_assigned_rooms(bk)
     ]
 
     max_held_by_type: dict[str, int] = defaultdict(int)
-    for night in stay_nights:
+    for night in res_nights:
         night_held: dict[str, int] = defaultdict(int)
         for bk in unassigned_res:
             if bk.check_in_date <= night < bk.check_out_date:
@@ -576,6 +586,7 @@ def assert_specific_rooms_free(
     check_in_date: date,
     check_out_date: date,
     exclude_booking_id: Optional[str] = None,
+    include_checkout_day_reservations: bool = False,
 ) -> None:
     """
     Validates BOTH:
@@ -608,7 +619,11 @@ def assert_specific_rooms_free(
         counts_by_type[room.type] += 1
 
     _, meta_by_type = compute_walk_in_selectable_rooms(
-        db, check_in_date, check_out_date, exclude_booking_id=exclude_booking_id
+        db,
+        check_in_date,
+        check_out_date,
+        exclude_booking_id=exclude_booking_id,
+        include_checkout_day_reservations=include_checkout_day_reservations,
     )
     meta_map = {m["roomType"]: m for m in meta_by_type}
     for rtype, req_count in counts_by_type.items():

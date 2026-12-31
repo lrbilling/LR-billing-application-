@@ -372,6 +372,66 @@ def test_extend_multi_room_separates_available_and_blocked_rooms(client: TestCli
     assert hist[0]["newRoomNumbers"] == "1001, 1002, 1003"
 
 
+def test_extend_to_reservation_checkin_day_counts_reservation(client: TestClient) -> None:
+    """Extending 12 -> 13 must reserve rooms for a reservation starting 13 -> 14 (guest may arrive 1 AM)."""
+    r1 = client.post(
+        "/api/rooms",
+        json={"number": "201", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    r2 = client.post(
+        "/api/rooms",
+        json={"number": "301", "type": "3 Bedroom", "pricePerNight": "2700"},
+    ).json()
+    today = date.today()
+    d1 = today + timedelta(days=1)
+    d2 = today + timedelta(days=2)
+
+    created = _create_walk_in(
+        client,
+        room_id=r1["id"],
+        guest_name="Current Guest",
+        guest_phone="9876501111",
+        check_in=today,
+        check_out=d1,
+    )
+    # Reserve 1x 3BR on [d1, d2) — guest extending [today, d1) to d1? Let's test [today, d1) -> d2
+    # Wait: test guest checking out d1, extending to d2 while reservation is [d2, d2+1)!
+    d3 = today + timedelta(days=3)
+    res = client.post(
+        "/api/reservations",
+        json={
+            "guestName": "Early Arrival",
+            "guestPhone": "9876501112",
+            "checkInDate": d2.isoformat(),
+            "checkOutDate": d3.isoformat(),
+            "roomCounts": [{"roomType": "2 Bedroom", "count": 1}, {"roomType": "3 Bedroom", "count": 1}],
+            "agreedTotal": "4700",
+        },
+    )
+    assert res.status_code == 201, res.text
+
+    avail = client.get(
+        f"/api/bookings/{created['booking']['id']}/extend-availability?newCheckOutDate={d2.isoformat()}"
+    )
+    assert avail.status_code == 200, avail.text
+    abody = avail.json()
+    by_type = {m["roomType"]: m for m in abody["byType"]}
+    assert by_type["2 Bedroom"]["heldForReservations"] == 1
+    assert by_type["2 Bedroom"]["selectableCount"] == 0
+    assert by_type["3 Bedroom"]["heldForReservations"] == 1
+    assert by_type["3 Bedroom"]["selectableCount"] == 0
+    assert abody["totals"]["heldForReservations"] == 2
+    assert abody["sameRoomsAvailable"] is False
+    # Backend POST /extend also strictly blocks taking that reserved room!
+    blocked = client.post(
+        f"/api/bookings/{created['booking']['id']}/extend",
+        json={"newCheckOutDate": d2.isoformat(), "newCheckOutTime": "11:00"},
+    )
+    assert blocked.status_code == 409, blocked.text
+    # Suppress unused warning
+    assert r2["id"]
+
+
 def test_extend_stay_validation_errors(client: TestClient) -> None:
     room = client.post(
         "/api/rooms",

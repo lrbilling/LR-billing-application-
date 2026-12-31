@@ -1506,8 +1506,14 @@ def get_extend_availability(
             "byType": [],
         }
 
+    # For Extend Stay, include reservations starting ON new_check_out_date because
+    # reserved guests can arrive at any time on that date (e.g. 1:00 AM).
     free_rooms, meta_by_type = compute_walk_in_selectable_rooms(
-        db, old_date, new_check_out_date, exclude_booking_id=booking.id
+        db,
+        old_date,
+        new_check_out_date,
+        exclude_booking_id=booking.id,
+        include_checkout_day_reservations=True,
     )
     meta_map = {m["roomType"]: m for m in meta_by_type}
 
@@ -1674,6 +1680,7 @@ def extend_stay_booking(
                     check_start,
                     new_date,
                     exclude_booking_id=booking.id,
+                    include_checkout_day_reservations=True,
                 )
             else:
                 assert_availability_for_stay(
