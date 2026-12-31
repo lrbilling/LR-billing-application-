@@ -219,6 +219,82 @@ def test_extend_availability_shows_free_rooms_when_open(client: TestClient) -> N
     assert body["byType"][0]["selectableCount"] == 2
 
 
+def test_extend_and_move_to_different_room_records_history_and_upgrade(client: TestClient) -> None:
+    r_101 = client.post(
+        "/api/rooms",
+        json={"number": "101", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    r_203 = client.post(
+        "/api/rooms",
+        json={"number": "203", "type": "3 Bedroom", "pricePerNight": "2700"},
+    ).json()
+    today = date.today()
+    d1 = today + timedelta(days=1)
+    d3 = today + timedelta(days=3)
+
+    created = _create_walk_in(
+        client,
+        room_id=r_101["id"],
+        guest_name="Move Guest",
+        guest_phone="9876500203",
+        check_in=today,
+        check_out=d1,
+    )
+    booking_id = created["booking"]["id"]
+
+    # Reserve the only 2 Bedroom room for the extended dates so 101 cannot extend
+    res = client.post(
+        "/api/reservations",
+        json={
+            "guestName": "Next 2BR Guest",
+            "guestPhone": "9876500204",
+            "checkInDate": d1.isoformat(),
+            "checkOutDate": d3.isoformat(),
+            "roomType": "2 Bedroom",
+            "numRooms": 1,
+            "agreedTotal": "4000",
+        },
+    )
+    assert res.status_code == 201, res.text
+
+    # Extend-availability shows 101 blocked, but 203 free!
+    avail = client.get(
+        f"/api/bookings/{booking_id}/extend-availability?newCheckOutDate={d3.isoformat()}"
+    )
+    assert avail.status_code == 200, avail.text
+    abody = avail.json()
+    assert abody["sameRoomsAvailable"] is False
+    assert any(r["id"] == r_203["id"] and r["number"] == "203" for r in abody["freeRooms"])
+
+    # Extend & switch directly to Room 203 in one step
+    ext = client.post(
+        f"/api/bookings/{booking_id}/extend",
+        json={
+            "newCheckOutDate": d3.isoformat(),
+            "newCheckOutTime": "11:00",
+            "newRoomIds": [r_203["id"]],
+            "reason": "101 reserved, moved to 203",
+        },
+    )
+    assert ext.status_code == 200, ext.text
+    ebody = ext.json()
+    assert ebody["booking"]["roomNumber"] == "203"
+    assert ebody["booking"]["roomIds"] == [r_203["id"]]
+    # 1st night @ 2000 + 2 extended nights @ 2700 = 7400 (3*2000 + 2*700 upgrade charge)
+    assert ebody["bill"]["nights"] == 3
+    assert float(ebody["bill"]["totalAmount"]) == 7400.0
+    assert any("101 → 203" in c["description"] for c in ebody["bill"]["extraCharges"])
+    assert round(float(ebody["bill"]["taxableAmount"]) + float(ebody["bill"]["taxAmount"]), 2) == 7400.0
+
+    hist = client.get(f"/api/bookings/{booking_id}/extensions").json()
+    assert len(hist) == 1
+    assert hist[0]["roomChanged"] is True
+    assert hist[0]["previousRoomNumbers"] == "101"
+    assert hist[0]["newRoomNumbers"] == "203"
+    assert float(hist[0]["previousTotal"]) == 2000.0
+    assert float(hist[0]["newTotal"]) == 7400.0
+
+
 def test_extend_stay_validation_errors(client: TestClient) -> None:
     room = client.post(
         "/api/rooms",

@@ -1434,6 +1434,9 @@ def list_stay_extensions(
             new_check_out_date=row.new_check_out_date,
             new_check_out_time=row.new_check_out_time,
             extra_nights=row.extra_nights,
+            previous_room_numbers=row.previous_room_numbers,
+            new_room_numbers=row.new_room_numbers,
+            room_changed=bool(row.room_changed),
             previous_total=paise_to_rupees(row.previous_total_paise),
             new_total=paise_to_rupees(row.new_total_paise),
             reason=row.reason,
@@ -1463,7 +1466,13 @@ def get_extend_availability(
     extra_nights = (new_check_out_date - old_date).days
     assigned_rooms = booking_assigned_rooms(booking)
     assigned_payload = [
-        {"id": r.id, "number": r.number, "type": r.type}
+        {
+            "id": r.id,
+            "number": r.number,
+            "type": r.type,
+            "floor": r.floor,
+            "pricePerNight": str(paise_to_rupees(r.price_per_night_paise)),
+        }
         for r in assigned_rooms
     ]
 
@@ -1489,10 +1498,7 @@ def get_extend_availability(
             "sameRoomsAvailable": True,
             "sameRoomsConflictMessage": None,
             "assignedRooms": assigned_payload,
-            "freeRooms": [
-                {"id": r.id, "number": r.number, "type": r.type, "floor": r.floor}
-                for r in assigned_rooms
-            ],
+            "freeRooms": assigned_payload,
             "byType": [],
         }
 
@@ -1527,7 +1533,13 @@ def get_extend_availability(
         "sameRoomsConflictMessage": conflict_msg,
         "assignedRooms": assigned_payload,
         "freeRooms": [
-            {"id": r.id, "number": r.number, "type": r.type, "floor": r.floor}
+            {
+                "id": r.id,
+                "number": r.number,
+                "type": r.type,
+                "floor": r.floor,
+                "pricePerNight": str(paise_to_rupees(r.price_per_night_paise)),
+            }
             for r in free_rooms
         ],
         "byType": meta_by_type,
@@ -1562,13 +1574,28 @@ def extend_stay_booking(
 
     extra_nights = max(0, (new_date - old_date).days)
     assigned_rooms = booking_assigned_rooms(booking)
-    if extra_nights > 0:
+    old_room_label = ", ".join(r.number for r in assigned_rooms) if assigned_rooms else booking_room_numbers_label(booking)
+
+    target_rooms = assigned_rooms
+    room_changed = False
+    if payload.new_room_ids is not None and len(payload.new_room_ids) > 0:
+        target_rooms = _resolve_rooms_or_404(db, payload.new_room_ids)
+        expected_count = max(1, len(assigned_rooms))
+        if len(target_rooms) != expected_count:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Please select exactly {expected_count} room{'s' if expected_count != 1 else ''} for this extension.",
+            )
+        room_changed = {r.id for r in target_rooms} != {r.id for r in assigned_rooms}
+
+    if extra_nights > 0 or room_changed:
+        check_start = old_date if extra_nights > 0 else booking.check_in_date
         try:
-            if assigned_rooms:
+            if target_rooms:
                 assert_specific_rooms_free(
                     db,
-                    assigned_rooms,
-                    old_date,
+                    target_rooms,
+                    check_start,
                     new_date,
                     exclude_booking_id=booking.id,
                 )
@@ -1589,13 +1616,35 @@ def extend_stay_booking(
         booking.bill = bill
 
     prev_total_paise = int(bill.total_paise or 0)
+    old_rate_paise = int(bill.room_price_per_night_paise or 0)
+    new_room_label = ", ".join(r.number for r in target_rooms) if target_rooms else old_room_label
+    is_nb = is_non_bill_type(booking.booking_type)
+
+    if room_changed and target_rooms:
+        _sync_booking_rooms(db, booking, target_rooms)
+        if not is_nb and extra_nights > 0:
+            new_rate_paise = sum(r.price_per_night_paise for r in target_rooms)
+            rate_diff = new_rate_paise - old_rate_paise
+            if rate_diff > 0:
+                bill.extra_charges.append(
+                    BillExtraCharge(
+                        id=f"chg-{uuid.uuid4().hex[:10]}",
+                        bill_id=bill.id,
+                        description=f"Room change upgrade ({old_room_label} → {new_room_label}, {extra_nights}n)",
+                        amount_paise=rate_diff * extra_nights,
+                        sac="996311",
+                    )
+                )
+                db.flush()
+            elif rate_diff < 0:
+                bill.discount_paise = int(bill.discount_paise or 0) + abs(rate_diff) * extra_nights
+
     booking.check_out_date = new_date
     booking.check_out_time = new_time
     booking.updated_at = datetime.now(timezone.utc)
 
     # Recalculate bill preserving amount_received_paise so added nights remain payable at check-out.
     new_nights = max(1, (new_date - booking.check_in_date).days)
-    is_nb = is_non_bill_type(booking.booking_type)
     hotel_settings = ensure_default_settings(db)
     effective_tax_bps = (
         0
@@ -1604,7 +1653,7 @@ def extend_stay_booking(
     )
     amounts = compute_inclusive_bill_paise(
         nights=new_nights,
-        room_price_per_night_paise=bill.room_price_per_night_paise,
+        room_price_per_night_paise=old_rate_paise,
         extra_charges_paise=[c.amount_paise for c in bill.extra_charges],
         discount_paise=bill.discount_paise,
         tax_rate_bps=effective_tax_bps,
@@ -1631,6 +1680,9 @@ def extend_stay_booking(
         new_check_out_date=new_date,
         new_check_out_time=new_time,
         extra_nights=extra_nights,
+        previous_room_numbers=old_room_label,
+        new_room_numbers=new_room_label,
+        room_changed=room_changed,
         previous_total_paise=prev_total_paise,
         new_total_paise=bill.total_paise,
         reason=clean_reason,
@@ -1642,7 +1694,6 @@ def extend_stay_booking(
     db.flush()
     sync_booking_track_record(db, booking)
 
-    room_label = booking_room_numbers_label(booking)
     write_audit_log(
         db,
         actor=current_user,
@@ -1651,7 +1702,9 @@ def extend_stay_booking(
         entity_id=booking.id,
         details={
             "bookingCode": booking.booking_code,
-            "roomNumbers": [r.number for r in assigned_rooms],
+            "previousRoomNumbers": old_room_label,
+            "newRoomNumbers": new_room_label,
+            "roomChanged": room_changed,
             "previousCheckOutDate": old_date.isoformat(),
             "previousCheckOutTime": old_time,
             "newCheckOutDate": new_date.isoformat(),
@@ -1664,14 +1717,15 @@ def extend_stay_booking(
     )
     db.commit()
 
+    move_note = f" (moved to Room {new_room_label})" if room_changed else ""
     record_notification(
         db,
         kind="stay_extended",
         icon="check_in",
         message=(
-            f"Non-Billing stay extended (Room {room_label}) to {new_date.strftime('%d/%m/%Y')}"
+            f"Non-Billing stay extended (Room {old_room_label}{move_note}) to {new_date.strftime('%d/%m/%Y')}"
             if is_nb
-            else f"Room {room_label} stay extended to {new_date.strftime('%d/%m/%Y')}"
+            else f"Room {old_room_label}{move_note} stay extended to {new_date.strftime('%d/%m/%Y')}"
         ),
         severity="info",
         link_url="/front-desk",

@@ -431,9 +431,20 @@ export const httpAdapter: ApiService = {
     newCheckOutDate: string,
   ): Promise<ExtendAvailabilityResponse> {
     const params = new URLSearchParams({ newCheckOutDate });
-    return request<ExtendAvailabilityResponse>(
+    const raw = await request<ExtendAvailabilityResponse>(
       `/api/bookings/${encodeURIComponent(bookingId)}/extend-availability?${params.toString()}`,
     );
+    return {
+      ...raw,
+      assignedRooms: (raw.assignedRooms ?? []).map((r) => ({
+        ...r,
+        pricePerNight: r.pricePerNight !== undefined ? toNumber(r.pricePerNight) : undefined,
+      })),
+      freeRooms: (raw.freeRooms ?? []).map((r) => ({
+        ...r,
+        pricePerNight: r.pricePerNight !== undefined ? toNumber(r.pricePerNight) : undefined,
+      })),
+    };
   },
 
   async decideNonChargeable(

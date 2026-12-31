@@ -41,6 +41,7 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
   const [extendReason, setExtendReason] = useState('');
   const [extensions, setExtensions] = useState<StayExtension[]>([]);
   const [extendAvail, setExtendAvail] = useState<ExtendAvailabilityResponse | null>(null);
+  const [selectedExtendRoomIds, setSelectedExtendRoomIds] = useState<string[]>([]);
   const [loadingExtendAvail, setLoadingExtendAvail] = useState(false);
   const [extendAvailError, setExtendAvailError] = useState<string | null>(null);
   const [bill, setBill] = useState<Bill | null>(null);
@@ -62,6 +63,7 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
     setExtendReason('');
     setExtensions([]);
     setExtendAvail(null);
+    setSelectedExtendRoomIds([]);
     setExtendAvailError(null);
     setBill(null);
     setBillLoadError(null);
@@ -170,7 +172,9 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
     api
       .getExtendAvailability(booking.id, extendDate)
       .then((res) => {
-        if (active) setExtendAvail(res);
+        if (!active) return;
+        setExtendAvail(res);
+        setSelectedExtendRoomIds(res.sameRoomsAvailable ? booking.roomIds : []);
       })
       .catch((err) => {
         if (!active) return;
@@ -187,17 +191,81 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
     };
   }, [booking, mode, extendDate]);
 
+  const requiredRoomCount = Math.max(1, booking?.roomIds.length || 1);
+  const isSwitchingRooms = Boolean(
+    booking &&
+      selectedExtendRoomIds.length > 0 &&
+      (selectedExtendRoomIds.length !== booking.roomIds.length ||
+        selectedExtendRoomIds.some((id) => !booking.roomIds.includes(id))),
+  );
+  const selectedRoomObjects = useMemo(() => {
+    if (!extendAvail) return [];
+    return extendAvail.freeRooms.filter((r) => selectedExtendRoomIds.includes(r.id));
+  }, [extendAvail, selectedExtendRoomIds]);
+  const selectedRoomNumbersLabel = selectedRoomObjects.map((r) => r.number).join(', ');
+  const canConfirmExtend = Boolean(
+    extendAvail &&
+      extendAvail.extraNights >= 0 &&
+      (extendAvail.extraNights === 0
+        ? extendAvail.sameRoomsAvailable
+        : selectedExtendRoomIds.length === requiredRoomCount),
+  );
+
+  const toggleExtendRoom = (roomId: string) => {
+    setError(null);
+    setSelectedExtendRoomIds((prev) => {
+      if (prev.includes(roomId)) {
+        return prev.filter((id) => id !== roomId);
+      }
+      if (requiredRoomCount === 1) {
+        return [roomId];
+      }
+      if (prev.length >= requiredRoomCount) {
+        return [...prev.slice(1), roomId];
+      }
+      return [...prev, roomId];
+    });
+  };
+
   const extendPreviewBill = useMemo(() => {
     if (!booking || !bill || !extendDate) return null;
     const totalNights = Math.max(1, calculateNights(booking.checkInDate, extendDate));
+    let extras = bill.extraCharges;
+    let discount = bill.discount;
+    if (!isNonBill && isSwitchingRooms && extendAddedNights > 0 && selectedRoomObjects.length > 0) {
+      const newRate = selectedRoomObjects.reduce((s, r) => s + (r.pricePerNight ?? 0), 0);
+      const diff = newRate - bill.roomPricePerNight;
+      if (newRate > 0 && diff > 0) {
+        extras = [
+          ...bill.extraCharges,
+          {
+            id: 'preview-room-upgrade',
+            description: `Room change upgrade (${booking.roomNumber} → ${selectedRoomNumbersLabel}, ${extendAddedNights}n)`,
+            amount: roundMoney(diff * extendAddedNights),
+            sac: '996311',
+          },
+        ];
+      } else if (newRate > 0 && diff < 0) {
+        discount = roundMoney(bill.discount + Math.abs(diff) * extendAddedNights);
+      }
+    }
     return computeBillAmounts({
       nights: totalNights,
       roomPricePerNight: bill.roomPricePerNight,
-      extraCharges: bill.extraCharges,
-      discount: bill.discount,
+      extraCharges: extras,
+      discount,
       taxRate: isNonBill ? 0 : bill.taxRate,
     });
-  }, [booking, bill, extendDate, isNonBill]);
+  }, [
+    booking,
+    bill,
+    extendDate,
+    isNonBill,
+    isSwitchingRooms,
+    extendAddedNights,
+    selectedRoomObjects,
+    selectedRoomNumbersLabel,
+  ]);
 
   const advanceAlreadyPaid = Math.max(booking?.netAdvance ?? 0, bill?.amountReceived ?? 0);
   const payableNow = liveBill
@@ -225,16 +293,33 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
       return;
     }
 
+    if (
+      extendAvail &&
+      extendAvail.extraNights > 0 &&
+      selectedExtendRoomIds.length !== requiredRoomCount
+    ) {
+      setError(
+        `Please select ${requiredRoomCount} available room${requiredRoomCount === 1 ? '' : 's'} to extend.`,
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       await api.extendBooking(booking.id, {
         newCheckOutDate: extendDate,
         newCheckOutTime: extendTime,
+        newRoomIds:
+          extendAvail && extendAvail.extraNights > 0 ? selectedExtendRoomIds : undefined,
         reason: extendReason.trim() || undefined,
       });
+      const movedNote =
+        isSwitchingRooms && selectedRoomNumbersLabel
+          ? ` (moved ${booking.roomNumber} → ${selectedRoomNumbersLabel})`
+          : '';
       showToast(
         extendAddedNights > 0
-          ? `Stay extended by ${extendAddedNights} ${extendAddedNights === 1 ? 'night' : 'nights'} to ${formatDateDDMMYYYY(extendDate)}.`
+          ? `Stay extended by ${extendAddedNights} ${extendAddedNights === 1 ? 'night' : 'nights'}${movedNote} to ${formatDateDDMMYYYY(extendDate)}.`
           : `Check-out time extended to ${extendTime} on ${formatDateDDMMYYYY(extendDate)}.`,
         'success',
       );
@@ -482,36 +567,65 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                 )}
 
                 {extendAvail.extraNights > 0 && (
-                  <div className="space-y-1 border-t border-black/10 pt-2">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
-                      <BedDouble className="h-3.5 w-3.5" />
-                      <span>
-                        Free rooms on extended dates ({extendAvail.freeRooms.length})
+                  <div className="space-y-1.5 border-t border-black/10 pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-700">
+                      <span className="flex items-center gap-1.5">
+                        <BedDouble className="h-3.5 w-3.5" />
+                        {extendAvail.sameRoomsAvailable
+                          ? `Available rooms on extended dates (${extendAvail.freeRooms.length}) — click to switch if needed`
+                          : `Move guest to another available room (select ${requiredRoomCount}):`}
                       </span>
+                      {isSwitchingRooms && selectedRoomNumbersLabel && (
+                        <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          Moving: {booking.roomNumber} → {selectedRoomNumbersLabel}
+                        </span>
+                      )}
                     </div>
                     {extendAvail.freeRooms.length === 0 ? (
                       <p className="text-[11px] text-slate-600">
                         No rooms are free for these extended dates. Please check out the guest instead.
                       </p>
                     ) : (
-                      <div className="flex flex-wrap gap-1">
+                      <div className="flex flex-wrap gap-1.5">
                         {extendAvail.freeRooms.map((r) => {
                           const isCurrent = booking.roomIds.includes(r.id);
+                          const isSelected = selectedExtendRoomIds.includes(r.id);
+                          const meta = extendAvail.byType.find((m) => m.roomType === r.type);
+                          const typeBlocked =
+                            !isCurrent &&
+                            meta !== undefined &&
+                            meta.selectableCount === 0;
                           return (
-                            <span
+                            <button
                               key={r.id}
-                              className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
-                                isCurrent
-                                  ? 'bg-emerald-600 text-white'
-                                  : 'border border-slate-200 bg-white text-slate-700'
+                              type="button"
+                              disabled={typeBlocked}
+                              onClick={() => toggleExtendRoom(r.id)}
+                              title={
+                                typeBlocked
+                                  ? `All ${r.type} rooms are reserved for these dates`
+                                  : `${r.type}${r.pricePerNight ? ` · ${formatINR(r.pricePerNight, false)}/night` : ''}`
+                              }
+                              className={`cursor-pointer rounded-md border px-2 py-1 text-[11px] font-medium tabular-nums transition ${
+                                isSelected
+                                  ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
+                                  : typeBlocked
+                                    ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 line-through'
+                                    : 'border-slate-300 bg-white text-slate-800 hover:border-teal-500 hover:bg-teal-50'
                               }`}
                             >
                               {r.number}
                               {isCurrent ? ' (Current)' : ''}
-                            </span>
+                              {!isCurrent && r.pricePerNight ? ` · ${formatINR(r.pricePerNight, false)}` : ''}
+                            </button>
                           );
                         })}
                       </div>
+                    )}
+                    {!extendAvail.sameRoomsAvailable && extendAvail.freeRooms.length > 0 && (
+                      <p className="text-[11px] text-slate-600">
+                        Click a free room above (e.g. a replacement room) to extend &amp; move the guest in one step — or click <strong>Check out only</strong>.
+                      </p>
                     )}
                   </div>
                 )}
@@ -577,6 +691,11 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                           {formatDateDDMMYYYY(ext.newCheckOutDate)}
                         </strong>{' '}
                         ({ext.extraNights > 0 ? `+${ext.extraNights}n` : ext.newCheckOutTime})
+                        {ext.roomChanged && ext.previousRoomNumbers && ext.newRoomNumbers ? (
+                          <span className="ml-1 font-semibold text-teal-700">
+                            · Room {ext.previousRoomNumbers} → {ext.newRoomNumbers}
+                          </span>
+                        ) : null}
                       </span>
                       <span className="text-slate-500">by {ext.extendedByName}</span>
                     </div>
@@ -592,13 +711,12 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
               <Button
                 type="submit"
                 isLoading={saving}
-                disabled={
-                  loadingExtendAvail ||
-                  (extendAvail !== null && !extendAvail.sameRoomsAvailable)
-                }
+                disabled={loadingExtendAvail || !canConfirmExtend}
               >
                 <CalendarPlus className="h-4 w-4" />
-                Confirm Extension
+                {isSwitchingRooms && selectedRoomNumbersLabel
+                  ? `Extend & Move to ${selectedRoomNumbersLabel}`
+                  : 'Confirm Extension'}
               </Button>
             </div>
           </div>

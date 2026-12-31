@@ -376,6 +376,7 @@ export interface CheckOutBookingInput {
 export interface ExtendStayInput {
   newCheckOutDate: string;
   newCheckOutTime: string;
+  newRoomIds?: string[];
   reason?: string;
 }
 
@@ -387,6 +388,9 @@ export interface StayExtension {
   newCheckOutDate: string;
   newCheckOutTime: string;
   extraNights: number;
+  previousRoomNumbers?: string | null;
+  newRoomNumbers?: string | null;
+  roomChanged?: boolean;
   previousTotal: number;
   newTotal: number;
   reason?: string | null;
@@ -400,6 +404,7 @@ export interface ExtendAvailabilityRoom {
   number: string;
   type: RoomType;
   floor?: string | null;
+  pricePerNight?: number;
 }
 
 export interface ExtendAvailabilityResponse {

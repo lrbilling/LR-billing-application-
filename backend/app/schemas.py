@@ -374,6 +374,7 @@ class CheckOutBookingInput(CamelModel):
 class ExtendStayInput(CamelModel):
     new_check_out_date: date
     new_check_out_time: str = Field(default="11:00")
+    new_room_ids: Optional[list[str]] = None
     reason: Optional[str] = Field(default=None, max_length=500)
 
     @field_validator("new_check_out_time")
@@ -390,6 +391,9 @@ class StayExtensionOut(CamelModel):
     new_check_out_date: date
     new_check_out_time: str
     extra_nights: int
+    previous_room_numbers: Optional[str] = None
+    new_room_numbers: Optional[str] = None
+    room_changed: bool = False
     previous_total: Decimal
     new_total: Decimal
     reason: Optional[str] = None
