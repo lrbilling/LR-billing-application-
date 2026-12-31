@@ -145,6 +145,8 @@ export interface CreateReservationInput {
   roomType?: RoomType;
   roomCounts?: RoomTypeCount[];
   agreedTotal: number;
+  bookedThrough?: string;
+  bookedThroughOther?: string;
   advanceAmount?: number;
   advanceDate?: string;
   advanceMode?: PaymentMode;
@@ -160,6 +162,8 @@ export interface UpdateReservationInput {
   roomType?: RoomType;
   roomCounts?: RoomTypeCount[];
   agreedTotal: number;
+  bookedThrough?: string;
+  bookedThroughOther?: string;
   notes?: string;
 }
 
@@ -266,12 +270,16 @@ export type BookingType = 'billing' | 'non_bill' | 'non_chargeable';
 
 export type NcApprovalStatus = 'pending' | 'approved' | 'rejected';
 
+export const OTA_BOOKING_SOURCES = ['MakeMyTrip', 'Goibibo', 'Agoda', 'Booking.com'];
+
+export const RESERVATION_BOOKING_SOURCES = ['Phone call', ...OTA_BOOKING_SOURCES, 'Other'];
+
+export const WALKIN_BOOKING_SOURCES = ['Walk-in', ...OTA_BOOKING_SOURCES, 'Other'];
+
 export const DEFAULT_BOOKING_SOURCES = [
   'Walk-in',
-  'Booking.com',
-  'MakeMyTrip',
-  'Goibibo',
-  'Agoda',
+  'Phone call',
+  ...OTA_BOOKING_SOURCES,
   'Other',
 ];
 

@@ -205,6 +205,8 @@ class CreateReservationInput(CamelModel):
     room_type: Optional[RoomType] = None
     room_counts: Optional[list[RoomTypeCountInput]] = None
     agreed_total: Decimal = Field(..., ge=0)
+    booked_through: str = Field(default="Phone call", min_length=1, max_length=64)
+    booked_through_other: Optional[str] = Field(default=None, max_length=120)
     advance_amount: Optional[Decimal] = Field(default=None, ge=0)
     advance_date: Optional[date] = None
     advance_mode: Optional[PaymentMode] = "cash"
@@ -233,6 +235,8 @@ class UpdateReservationInput(CamelModel):
     room_type: Optional[RoomType] = None
     room_counts: Optional[list[RoomTypeCountInput]] = None
     agreed_total: Decimal = Field(..., ge=0)
+    booked_through: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    booked_through_other: Optional[str] = Field(default=None, max_length=120)
     notes: Optional[str] = Field(default=None, max_length=500)
 
     @field_validator("guest_phone")

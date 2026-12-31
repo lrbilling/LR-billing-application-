@@ -531,8 +531,12 @@ def create_reservation(
         check_in_time="12:00",
         check_out_date=payload.check_out_date,
         check_out_time="11:00",
-        booked_through="Phone",
-        booked_through_other=None,
+        booked_through=(payload.booked_through or "Phone call").strip() or "Phone call",
+        booked_through_other=(
+            payload.booked_through_other.strip()
+            if (payload.booked_through or "").strip().lower() == "other" and payload.booked_through_other
+            else None
+        ),
         booking_type="billing",
         price_per_night_paise=per_night_approx,
         status="reserved",
@@ -663,6 +667,13 @@ def update_reservation(
     booking.agreed_total_paise = agreed_paise
     nights = max(1, (payload.check_out_date - payload.check_in_date).days)
     booking.price_per_night_paise = agreed_paise // (nights * max(1, total_rooms))
+    if payload.booked_through is not None and payload.booked_through.strip():
+        booking.booked_through = payload.booked_through.strip()
+        booking.booked_through_other = (
+            payload.booked_through_other.strip()
+            if booking.booked_through.lower() == "other" and payload.booked_through_other
+            else None
+        )
     booking.notes = payload.notes.strip() if payload.notes else None
     booking.updated_at = datetime.now(timezone.utc)
 

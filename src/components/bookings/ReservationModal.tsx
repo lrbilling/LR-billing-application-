@@ -3,6 +3,7 @@ import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import {
   PAYMENT_MODE_LABELS,
+  RESERVATION_BOOKING_SOURCES,
   ROOM_TYPES,
   type Booking,
   type PaymentMode,
@@ -66,6 +67,8 @@ export function ReservationModal({
   const [advanceAmount, setAdvanceAmount] = useState('');
   const [advanceDate, setAdvanceDate] = useState(today);
   const [advanceMode, setAdvanceMode] = useState<PaymentMode>('cash');
+  const [bookedThrough, setBookedThrough] = useState('Phone call');
+  const [bookedThroughOther, setBookedThroughOther] = useState('');
   const [notes, setNotes] = useState('');
 
   const [rangeInfo, setRangeInfo] = useState<RangeAvailability | null>(null);
@@ -96,6 +99,9 @@ export function ReservationModal({
       setAdvanceAmount('');
       setAdvanceDate(today);
       setAdvanceMode('cash');
+      const existingSource = editing.bookedThrough?.trim() || 'Phone call';
+      setBookedThrough(existingSource === 'Phone' ? 'Phone call' : existingSource);
+      setBookedThroughOther(editing.bookedThroughOther || '');
       setNotes(editing.notes || '');
     } else {
       const ci = initialCheckIn || today;
@@ -113,6 +119,8 @@ export function ReservationModal({
       setAdvanceAmount('');
       setAdvanceDate(today);
       setAdvanceMode('cash');
+      setBookedThrough('Phone call');
+      setBookedThroughOther('');
       setNotes('');
     }
   }, [open, editing, initialCheckIn, initialCheckOut, initialRoomType, today]);
@@ -259,6 +267,11 @@ export function ReservationModal({
       return;
     }
 
+    if (bookedThrough === 'Other' && !bookedThroughOther.trim()) {
+      setError('Please specify the booking source.');
+      return;
+    }
+
     const primaryType = selectedRoomCounts[0].roomType;
     setSaving(true);
     try {
@@ -272,6 +285,8 @@ export function ReservationModal({
           roomType: primaryType,
           numRooms: totalSelectedRooms,
           agreedTotal: totalNum,
+          bookedThrough,
+          bookedThroughOther: bookedThrough === 'Other' ? bookedThroughOther.trim() : undefined,
           notes: notes.trim() || undefined,
         });
         showToast(`Reservation ${updated.bookingCode} updated (${summaryLabel}).`, 'success');
@@ -285,6 +300,8 @@ export function ReservationModal({
           roomType: primaryType,
           numRooms: totalSelectedRooms,
           agreedTotal: totalNum,
+          bookedThrough,
+          bookedThroughOther: bookedThrough === 'Other' ? bookedThroughOther.trim() : undefined,
           advanceAmount: advNum > 0 ? advNum : undefined,
           advanceDate: advNum > 0 ? advanceDate : undefined,
           advanceMode: advNum > 0 ? advanceMode : undefined,
@@ -506,6 +523,35 @@ export function ReservationModal({
           <span className="text-base font-bold tabular-nums text-teal-900">
             {formatINR(balance, true)}
           </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label htmlFor="res-src" className="block text-sm font-medium text-slate-700">
+              Booked Through
+            </label>
+            <select
+              id="res-src"
+              value={bookedThrough}
+              onChange={(e) => setBookedThrough(e.target.value)}
+              className="block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-teal-600 focus:outline-none"
+            >
+              {RESERVATION_BOOKING_SOURCES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+          {bookedThrough === 'Other' && (
+            <Input
+              label="Specify Source"
+              placeholder="e.g. Travel agent"
+              value={bookedThroughOther}
+              onChange={(e) => setBookedThroughOther(e.target.value)}
+              required
+            />
+          )}
         </div>
 
         <Input

@@ -72,8 +72,24 @@ export function WalkInModal({
   const { showToast } = useToast();
   const today = getTodayIST();
 
-  const sources = bookingSources.length > 0 ? bookingSources : DEFAULT_BOOKING_SOURCES;
   const isCheckIn = Boolean(checkInReservation);
+  const sources = (() => {
+    const base = bookingSources.length > 0 ? bookingSources : DEFAULT_BOOKING_SOURCES;
+    const required = isCheckIn
+      ? ['Phone call', 'MakeMyTrip', 'Goibibo', 'Agoda', 'Booking.com']
+      : ['Walk-in', 'MakeMyTrip', 'Goibibo', 'Agoda', 'Booking.com'];
+    const excluded = isCheckIn ? 'walk-in' : 'phone call';
+    const merged: string[] = [];
+    for (const item of [...required, ...base, 'Other']) {
+      const clean = item.trim();
+      if (!clean) continue;
+      if (clean.toLowerCase() === excluded) continue;
+      if (!merged.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+        merged.push(clean);
+      }
+    }
+    return merged;
+  })();
 
   const [bookingDate, setBookingDate] = useState(today);
   const [guestPhone, setGuestPhone] = useState('');
@@ -182,7 +198,8 @@ export function WalkInModal({
       setDaysInput(String(Math.max(1, calculateNights(ci, co))));
       setSelectedRoomIds(checkInReservation.roomIds ?? []);
       setRateByType({});
-      setBookedThrough(checkInReservation.bookedThrough || 'Phone');
+      const incomingSource = (checkInReservation.bookedThrough || '').trim();
+      setBookedThrough(!incomingSource || incomingSource === 'Phone' ? 'Phone call' : incomingSource);
       setBookedThroughOther(checkInReservation.bookedThroughOther || '');
     } else {
       const ci = initialCheckIn || today;
