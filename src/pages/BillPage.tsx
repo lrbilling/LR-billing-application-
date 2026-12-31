@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -26,6 +26,7 @@ const TAX_PRESETS = [0, 5, 12, 18];
 
 export function BillPage() {
   const { bookingId = '' } = useParams();
+  const navigate = useNavigate();
   const { showToast } = useToast();
 
   const [bill, setBill] = useState<Bill | null>(null);
@@ -161,6 +162,7 @@ export function BillPage() {
         `Invoice ${updated.invoiceNumber} saved (${formatINR(updated.totalAmount, true)}).`,
         'success',
       );
+      navigate('/bookings');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to save bill.', 'error');
     } finally {
