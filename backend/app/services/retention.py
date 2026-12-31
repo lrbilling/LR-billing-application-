@@ -3,8 +3,8 @@ Cloud data retention, permanent local archival, and multi-device guard service.
 
 Rules:
 - Triggers notify Admin only (never auto-delete):
-  1. Oldest eligible data spans > 5 full years before today_ist().
-  2. Database size > 800 MB (suppressed right after a purge until size actually shrinks).
+  1. Oldest eligible data spans > 6 full years before today_ist().
+  2. Database size > 950 MB (suppressed right after a purge until size actually shrinks).
 - Purge runs ONLY on the primary PC (LOCAL_ARCHIVE_URL on 127.0.0.1 + loopback request)
   and ONLY by Admin, one oldest calendar year at a time:
   1. Runs a fresh backup & restore verification first (stops if it fails).
@@ -74,8 +74,8 @@ from app.services.money import paise_to_rupees
 from app.services.notifications import record_notification
 from app.services.time_ist import today_ist
 
-SIZE_TRIGGER_BYTES = 800 * 1024 * 1024  # 800 MiB
-AGE_TRIGGER_YEARS = 5
+SIZE_TRIGGER_BYTES = 950 * 1024 * 1024  # 950 MiB
+AGE_TRIGGER_YEARS = 6
 PROTECTED_RECENT_MONTHS = 12
 STATE_ROW_ID = "default"
 POST_PURGE_SIZE_NOTE = (
@@ -115,7 +115,7 @@ def _cutoff_12_months_ago(ref_today: date) -> date:
 
 
 def _age_trigger_cutoff(ref_today: date) -> date:
-    """Data strictly older than 5 full years triggers the age notification."""
+    """Data strictly older than 6 full years triggers the age notification."""
     y = ref_today.year - AGE_TRIGGER_YEARS
     d = min(ref_today.day, 28)
     return date(y, ref_today.month, d)
@@ -247,7 +247,7 @@ def get_retention_status(
         )
     if size_triggered:
         trigger_reasons.append(
-            f"Database size ({db_size_mb:.1f} MB) exceeds the 800 MB threshold."
+            f"Database size ({db_size_mb:.1f} MB) exceeds the 950 MB threshold."
         )
 
     if notify_if_triggered and triggered:
@@ -264,7 +264,7 @@ def get_retention_status(
                 db,
                 kind="retention_trigger",
                 icon="info",
-                message="Cloud retention review recommended (5+ yrs or >800 MB)",
+                message="Cloud retention review recommended (6+ yrs or >950 MB)",
                 severity="warning",
                 link_url="/reports",
                 is_admin_only=True,
@@ -273,7 +273,7 @@ def get_retention_status(
     return {
         "dbSizeBytes": db_size,
         "dbSizeMb": db_size_mb,
-        "sizeThresholdMb": 800,
+        "sizeThresholdMb": 950,
         "ageThresholdYears": AGE_TRIGGER_YEARS,
         "oldestEligibleDate": oldest_date.isoformat() if oldest_date else None,
         "ageTriggered": age_triggered,
