@@ -73,7 +73,7 @@ export function WalkInModal({
   const today = getTodayIST();
 
   const isCheckIn = Boolean(checkInReservation);
-  const sources = (() => {
+  const sources = useMemo(() => {
     const base = bookingSources.length > 0 ? bookingSources : DEFAULT_BOOKING_SOURCES;
     const required = isCheckIn
       ? ['Phone call', 'MakeMyTrip', 'Goibibo', 'Agoda', 'Booking.com']
@@ -89,7 +89,8 @@ export function WalkInModal({
       }
     }
     return merged;
-  })();
+  }, [bookingSources, isCheckIn]);
+  const initialRoomIdsKey = initialRoomIds ? initialRoomIds.join(',') : '';
 
   const [bookingDate, setBookingDate] = useState(today);
   const [guestPhone, setGuestPhone] = useState('');
@@ -226,7 +227,8 @@ export function WalkInModal({
       setBookedThrough(sources.includes('Walk-in') ? 'Walk-in' : sources[0]);
       setBookedThroughOther('');
     }
-  }, [open, checkInReservation, initialCheckIn, initialCheckOut, initialRoomIds, today, clearPhotos, sources]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, checkInReservation?.id, initialCheckIn, initialCheckOut, initialRoomIdsKey, today, clearPhotos]);
 
   const validDateRange = Boolean(checkInDate && checkOutDate && checkOutDate > checkInDate);
   const numDays = validDateRange ? Math.max(1, calculateNights(checkInDate, checkOutDate)) : 0;
