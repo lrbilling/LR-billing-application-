@@ -272,12 +272,10 @@ def get_admin_analytics(
     )
     maint_room_ids: set[str] = set()
     for m in open_maints:
-        if m.start_date <= today and (m.expected_ready_date is None or m.expected_ready_date > today or True):
-            # Per existing rule: if open and expected_ready_date passed, still blocked until marked fixed
-            if m.expected_ready_date is None or m.start_date <= today:
-                if m.expected_ready_date is not None and today >= m.expected_ready_date and m.status != "open":
-                    continue
-                maint_room_ids.add(m.room_id)
+        # Per hotel rule: an open maintenance blocks from start_date until marked fixed,
+        # even after expected_ready_date passes.
+        if m.start_date <= today:
+            maint_room_ids.add(m.room_id)
 
     free_room_count = 0
     occ_count = 0
