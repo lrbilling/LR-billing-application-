@@ -395,6 +395,25 @@ export interface StayExtension {
   createdAt: string;
 }
 
+export interface ExtendAvailabilityRoom {
+  id: string;
+  number: string;
+  type: RoomType;
+  floor?: string | null;
+}
+
+export interface ExtendAvailabilityResponse {
+  bookingId: string;
+  currentCheckOutDate: string;
+  newCheckOutDate: string;
+  extraNights: number;
+  sameRoomsAvailable: boolean;
+  sameRoomsConflictMessage?: string | null;
+  assignedRooms: ExtendAvailabilityRoom[];
+  freeRooms: ExtendAvailabilityRoom[];
+  byType: WalkInRoomTypeMeta[];
+}
+
 export interface UpdateBookingDatesInput {
   bookingDate?: string;
   checkInDate: string;

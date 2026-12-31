@@ -12,6 +12,7 @@ import {
   type CreateReservationInput,
   type DashboardAnalytics,
   type DashboardSummary,
+  type ExtendAvailabilityResponse,
   type ExtendStayInput,
   type Guest,
   type IdAutofillInput,
@@ -423,6 +424,16 @@ export const httpAdapter: ApiService = {
       previousTotal: toNumber(item.previousTotal),
       newTotal: toNumber(item.newTotal),
     }));
+  },
+
+  async getExtendAvailability(
+    bookingId: string,
+    newCheckOutDate: string,
+  ): Promise<ExtendAvailabilityResponse> {
+    const params = new URLSearchParams({ newCheckOutDate });
+    return request<ExtendAvailabilityResponse>(
+      `/api/bookings/${encodeURIComponent(bookingId)}/extend-availability?${params.toString()}`,
+    );
   },
 
   async decideNonChargeable(

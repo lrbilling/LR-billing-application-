@@ -10,6 +10,7 @@ import type {
   CreateReservationInput,
   DashboardAnalytics,
   DashboardSummary,
+  ExtendAvailabilityResponse,
   ExtendStayInput,
   Guest,
   IdAutofillInput,
@@ -100,6 +101,10 @@ export interface ApiService {
     bookingId: string,
     input: ExtendStayInput,
   ): Promise<{ booking: Booking; bill: Bill | null }>;
+  getExtendAvailability(
+    bookingId: string,
+    newCheckOutDate: string,
+  ): Promise<ExtendAvailabilityResponse>;
   getBookingExtensions(bookingId: string): Promise<StayExtension[]>;
   decideNonChargeable(
     bookingId: string,

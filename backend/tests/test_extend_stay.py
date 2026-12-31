@@ -174,6 +174,50 @@ def test_extend_stay_conflict_returns_409(client: TestClient) -> None:
     )
     assert resp.status_code == 409, resp.text
 
+    # Pre-check availability endpoint reports conflict clearly + lists room counts
+    avail = client.get(
+        f"/api/bookings/{first['booking']['id']}/extend-availability?newCheckOutDate={d2.isoformat()}"
+    )
+    assert avail.status_code == 200, avail.text
+    abody = avail.json()
+    assert abody["sameRoomsAvailable"] is False
+    assert "reserved" in (abody["sameRoomsConflictMessage"] or "").lower()
+    assert abody["byType"][0]["heldForReservations"] == 1
+    assert abody["byType"][0]["selectableCount"] == 0
+
+
+def test_extend_availability_shows_free_rooms_when_open(client: TestClient) -> None:
+    r1 = client.post(
+        "/api/rooms",
+        json={"number": "2010", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    client.post(
+        "/api/rooms",
+        json={"number": "2011", "type": "2 Bedroom", "pricePerNight": "2000"},
+    )
+    today = date.today()
+    d1 = today + timedelta(days=1)
+    d2 = today + timedelta(days=3)
+
+    created = _create_walk_in(
+        client,
+        room_id=r1["id"],
+        guest_name="Open Extend",
+        guest_phone="9876500010",
+        check_in=today,
+        check_out=d1,
+    )
+    avail = client.get(
+        f"/api/bookings/{created['booking']['id']}/extend-availability?newCheckOutDate={d2.isoformat()}"
+    )
+    assert avail.status_code == 200, avail.text
+    body = avail.json()
+    assert body["sameRoomsAvailable"] is True
+    assert body["extraNights"] == 2
+    numbers = [r["number"] for r in body["freeRooms"]]
+    assert "2010" in numbers and "2011" in numbers
+    assert body["byType"][0]["selectableCount"] == 2
+
 
 def test_extend_stay_validation_errors(client: TestClient) -> None:
     room = client.post(

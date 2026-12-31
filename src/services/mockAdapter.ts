@@ -11,6 +11,7 @@ import {
   type CreateReservationInput,
   type DashboardAnalytics,
   type DashboardSummary,
+  type ExtendAvailabilityResponse,
   type ExtendStayInput,
   type Guest,
   type IdAutofillInput,
@@ -1119,6 +1120,66 @@ export const mockAdapter: ApiService = {
     requireAuth();
     const key = `${DB_STORAGE_KEY}_ext_${bookingId}`;
     return JSON.parse(localStorage.getItem(key) || '[]');
+  },
+
+  async getExtendAvailability(
+    bookingId: string,
+    newCheckOutDate: string,
+  ): Promise<ExtendAvailabilityResponse> {
+    await delay(60);
+    requireAuth();
+    const db = loadDb();
+    const booking = db.bookings.find((b) => b.id === bookingId);
+    if (!booking) throw new ApiError('Booking not found.', 404);
+    const extraNights = calculateNights(booking.checkOutDate, newCheckOutDate);
+    const assigned = db.rooms
+      .filter((r) => booking.roomIds.includes(r.id))
+      .map((r) => ({ id: r.id, number: r.number, type: r.type, floor: r.floor ?? null }));
+    if (extraNights === 0) {
+      return {
+        bookingId,
+        currentCheckOutDate: booking.checkOutDate,
+        newCheckOutDate,
+        extraNights: 0,
+        sameRoomsAvailable: true,
+        sameRoomsConflictMessage: null,
+        assignedRooms: assigned,
+        freeRooms: assigned,
+        byType: [],
+      };
+    }
+    const conflict = db.bookings.find(
+      (b) =>
+        b.id !== booking.id &&
+        (b.status === 'reserved' || b.status === 'checked_in') &&
+        booking.roomIds.some((rid) => b.roomIds.includes(rid)) &&
+        datesOverlap(booking.checkOutDate, newCheckOutDate, b.checkInDate, b.checkOutDate),
+    );
+    const freeRooms = db.rooms
+      .filter(
+        (r) =>
+          !db.bookings.some(
+            (b) =>
+              b.id !== booking.id &&
+              (b.status === 'reserved' || b.status === 'checked_in') &&
+              b.roomIds.includes(r.id) &&
+              datesOverlap(booking.checkOutDate, newCheckOutDate, b.checkInDate, b.checkOutDate),
+          ),
+      )
+      .map((r) => ({ id: r.id, number: r.number, type: r.type, floor: r.floor ?? null }));
+    return {
+      bookingId,
+      currentCheckOutDate: booking.checkOutDate,
+      newCheckOutDate,
+      extraNights,
+      sameRoomsAvailable: !conflict,
+      sameRoomsConflictMessage: conflict
+        ? `Room is already assigned to ${conflict.bookingCode} for overlapping dates.`
+        : null,
+      assignedRooms: assigned,
+      freeRooms,
+      byType: [],
+    };
   },
 
   async decideNonChargeable(

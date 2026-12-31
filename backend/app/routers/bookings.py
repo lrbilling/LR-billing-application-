@@ -47,6 +47,7 @@ from app.services.availability import (
     booking_total_refund_paise,
     compute_daily_availability,
     compute_min_availability_for_range,
+    compute_walk_in_selectable_rooms,
 )
 from app.services.billing import (
     compute_inclusive_bill_paise,
@@ -1442,6 +1443,95 @@ def list_stay_extensions(
         )
         for row in rows
     ]
+
+
+@router.get("/api/bookings/{booking_id}/extend-availability")
+def get_extend_availability(
+    booking_id: str,
+    new_check_out_date: date = Query(..., alias="newCheckOutDate"),
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    booking = _get_booking_or_404(db, booking_id)
+    if booking.status != "checked_in":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only checked-in guests can extend their stay.",
+        )
+
+    old_date = booking.check_out_date
+    extra_nights = (new_check_out_date - old_date).days
+    assigned_rooms = booking_assigned_rooms(booking)
+    assigned_payload = [
+        {"id": r.id, "number": r.number, "type": r.type}
+        for r in assigned_rooms
+    ]
+
+    if extra_nights < 0:
+        return {
+            "bookingId": booking.id,
+            "currentCheckOutDate": old_date.isoformat(),
+            "newCheckOutDate": new_check_out_date.isoformat(),
+            "extraNights": extra_nights,
+            "sameRoomsAvailable": False,
+            "sameRoomsConflictMessage": "New check-out date cannot be before the current scheduled check-out date.",
+            "assignedRooms": assigned_payload,
+            "freeRooms": [],
+            "byType": [],
+        }
+
+    if extra_nights == 0:
+        return {
+            "bookingId": booking.id,
+            "currentCheckOutDate": old_date.isoformat(),
+            "newCheckOutDate": new_check_out_date.isoformat(),
+            "extraNights": 0,
+            "sameRoomsAvailable": True,
+            "sameRoomsConflictMessage": None,
+            "assignedRooms": assigned_payload,
+            "freeRooms": [
+                {"id": r.id, "number": r.number, "type": r.type, "floor": r.floor}
+                for r in assigned_rooms
+            ],
+            "byType": [],
+        }
+
+    free_rooms, meta_by_type = compute_walk_in_selectable_rooms(
+        db, old_date, new_check_out_date, exclude_booking_id=booking.id
+    )
+    same_rooms_ok = True
+    conflict_msg: Optional[str] = None
+    try:
+        if assigned_rooms:
+            assert_specific_rooms_free(
+                db, assigned_rooms, old_date, new_check_out_date, exclude_booking_id=booking.id
+            )
+        else:
+            assert_availability_for_stay(
+                db,
+                old_date,
+                new_check_out_date,
+                _booking_room_counts_by_type(booking),
+                exclude_booking_id=booking.id,
+            )
+    except AvailabilityConflictError as exc:
+        same_rooms_ok = False
+        conflict_msg = exc.message
+
+    return {
+        "bookingId": booking.id,
+        "currentCheckOutDate": old_date.isoformat(),
+        "newCheckOutDate": new_check_out_date.isoformat(),
+        "extraNights": extra_nights,
+        "sameRoomsAvailable": same_rooms_ok,
+        "sameRoomsConflictMessage": conflict_msg,
+        "assignedRooms": assigned_payload,
+        "freeRooms": [
+            {"id": r.id, "number": r.number, "type": r.type, "floor": r.floor}
+            for r in free_rooms
+        ],
+        "byType": meta_by_type,
+    }
 
 
 @router.post("/api/bookings/{booking_id}/extend", response_model=BookingMutationOut)
