@@ -29,7 +29,7 @@ export interface AnalyticsWidgetMeta {
 }
 
 export const ANALYTICS_CATEGORIES: Array<{ id: 'all' | AnalyticsCategory; label: string }> = [
-  { id: 'all', label: 'All (16)' },
+  { id: 'all', label: 'All (21)' },
   { id: 'revenue', label: 'Revenue & Profit' },
   { id: 'occupancy', label: 'Occupancy & Rooms' },
   { id: 'guests', label: 'Guests & Bookings' },
@@ -130,10 +130,93 @@ export const ANALYTICS_WIDGET_CATALOG: AnalyticsWidgetMeta[] = [
   {
     id: 'expense_categories',
     title: 'Expense Breakdown by Category',
-    description: 'Spending by category (placeholder shown if none recorded).',
+    description: 'Spending across expense categories (sample preview until populated).',
+    category: 'expenses',
+  },
+  {
+    id: 'expense_monthly_trend',
+    title: 'Monthly Expense Trend',
+    description: 'Total monthly operating & maintenance spend (sample preview until populated).',
+    category: 'expenses',
+  },
+  {
+    id: 'expense_room_vs_general',
+    title: 'Room vs General Expenses',
+    description: 'General hotel vs single-room vs multi-room spending.',
+    category: 'expenses',
+  },
+  {
+    id: 'expense_payment_modes',
+    title: 'Expense Payment Modes',
+    description: 'How expenses are paid (Cash, UPI, Card, Bank Transfer).',
+    category: 'expenses',
+  },
+  {
+    id: 'expense_verification_status',
+    title: 'Expense Verification Status',
+    description: 'Breakdown of Verified, Pending, Returned & Voided entries.',
+    category: 'expenses',
+  },
+  {
+    id: 'expense_top_vendors',
+    title: 'Top Expense Vendors / Types',
+    description: 'Highest spend vendors or custom expense types.',
     category: 'expenses',
   },
 ];
+
+// Clean visual preview data used ONLY when no real expenses exist yet (never saved to DB)
+const SAMPLE_EXPENSE_CATEGORIES = [
+  { category: 'Power & Fuel', amount: 28000 },
+  { category: 'Salary & Wages', amount: 45000 },
+  { category: 'Rooms Maintenance', amount: 14500 },
+  { category: 'Linen Laundry', amount: 9200 },
+  { category: 'Toiletries', amount: 6400 },
+];
+
+const SAMPLE_EXPENSE_TREND = [
+  { month: 'Jul', amount: 42000 },
+  { month: 'Aug', amount: 48500 },
+  { month: 'Sep', amount: 44000 },
+  { month: 'Oct', amount: 52000 },
+  { month: 'Nov', amount: 49500 },
+  { month: 'Dec', amount: 55000 },
+];
+
+const SAMPLE_EXPENSE_SCOPE = [
+  { scope: 'General Hotel', amount: 68000 },
+  { scope: 'Single Room', amount: 21500 },
+  { scope: 'Multiple Rooms', amount: 13600 },
+];
+
+const SAMPLE_EXPENSE_MODES = [
+  { mode: 'UPI', amount: 42000 },
+  { mode: 'Cash', amount: 31000 },
+  { mode: 'Bank Transfer', amount: 24000 },
+  { mode: 'Card', amount: 6100 },
+];
+
+const SAMPLE_EXPENSE_STATUS = [
+  { status: 'Verified', count: 18, amount: 72000 },
+  { status: 'Pending', count: 5, amount: 19500 },
+  { status: 'Returned', count: 2, amount: 6400 },
+  { status: 'Voided', count: 1, amount: 1800 },
+];
+
+const SAMPLE_EXPENSE_VENDORS = [
+  { vendor: 'TNEB Electricity', amount: 24000 },
+  { vendor: 'CleanLinen Co.', amount: 11200 },
+  { vendor: 'CoolAir Services', amount: 9800 },
+  { vendor: 'FreshCare Supplies', amount: 6400 },
+];
+
+function PlaceholderBanner() {
+  return (
+    <div className="mb-2 inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200/80">
+      Placeholder preview · Auto-switches to live data once Expenses are entered
+    </div>
+  );
+}
 
 export const WIDGET_BY_ID: Record<AnalyticsWidgetId, AnalyticsWidgetMeta> = Object.fromEntries(
   ANALYTICS_WIDGET_CATALOG.map((w) => [w.id, w]),
@@ -490,25 +573,166 @@ export function AnalyticsWidgetChart({
         </div>
       );
 
-    case 'expense_categories':
-      if (!data.expenseCategories.length) {
-        return (
-          <EmptyChart message="Placeholder — Expense breakdown by category will populate automatically as you record expenses." />
-        );
-      }
+    case 'expense_categories': {
+      const hasReal = data.expenseCategories.length > 0;
+      const chartData = hasReal ? data.expenseCategories.slice(0, 8) : SAMPLE_EXPENSE_CATEGORIES;
       return (
-        <div className={`${heightClass} w-full`}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data.expenseCategories.slice(0, 8)} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis type="number" tick={{ fontSize: 11 }} />
-              <YAxis type="category" dataKey="category" width={115} tick={{ fontSize: 10 }} />
-              <Tooltip formatter={(val) => formatINR(Number(val ?? 0), true)} />
-              <Bar dataKey="amount" name="Spent" fill="#d97706" radius={[0, 6, 6, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+        <div className="flex flex-col">
+          {!hasReal && <PlaceholderBanner />}
+          <div className={`${heightClass} w-full`}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} layout="vertical">
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis type="number" tick={{ fontSize: 11 }} />
+                <YAxis type="category" dataKey="category" width={115} tick={{ fontSize: 10 }} />
+                <Tooltip formatter={(val) => formatINR(Number(val ?? 0), true)} />
+                <Bar dataKey="amount" name="Spent" fill="#d97706" radius={[0, 6, 6, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
       );
+    }
+
+    case 'expense_monthly_trend': {
+      const hasReal = data.expenseMonthlyTrend.some((x) => x.amount > 0);
+      const chartData = hasReal ? data.expenseMonthlyTrend : SAMPLE_EXPENSE_TREND;
+      return (
+        <div className="flex flex-col">
+          {!hasReal && <PlaceholderBanner />}
+          <div className={`${heightClass} w-full`}>
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip formatter={(val) => formatINR(Number(val ?? 0), true)} />
+                <Area
+                  type="monotone"
+                  dataKey="amount"
+                  name="Expenses"
+                  stroke="#e11d48"
+                  fill="#ffe4e6"
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      );
+    }
+
+    case 'expense_room_vs_general': {
+      const hasReal = data.expenseRoomVsGeneral.length > 0;
+      const chartData = hasReal ? data.expenseRoomVsGeneral : SAMPLE_EXPENSE_SCOPE;
+      return (
+        <div className="flex flex-col">
+          {!hasReal && <PlaceholderBanner />}
+          <div className={`${heightClass} w-full`}>
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={chartData}
+                  dataKey="amount"
+                  nameKey="scope"
+                  cx="50%"
+                  cy="48%"
+                  innerRadius={compact ? 42 : 52}
+                  outerRadius={compact ? 70 : 84}
+                  paddingAngle={2}
+                >
+                  {chartData.map((entry, idx) => (
+                    <Cell key={entry.scope} fill={PALETTE[idx % PALETTE.length]} />
+                  ))}
+                </Pie>
+                <Tooltip formatter={(val) => formatINR(Number(val ?? 0), true)} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      );
+    }
+
+    case 'expense_payment_modes': {
+      const hasReal = data.expensePaymentModes.length > 0;
+      const chartData = hasReal ? data.expensePaymentModes : SAMPLE_EXPENSE_MODES;
+      return (
+        <div className="flex flex-col">
+          {!hasReal && <PlaceholderBanner />}
+          <div className={`${heightClass} w-full`}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="mode" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip formatter={(val) => formatINR(Number(val ?? 0), true)} />
+                <Bar dataKey="amount" name="Spent" fill="#7c3aed" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      );
+    }
+
+    case 'expense_verification_status': {
+      const hasReal = data.expenseVerificationStatus.some((x) => x.count > 0);
+      const chartData = hasReal ? data.expenseVerificationStatus : SAMPLE_EXPENSE_STATUS;
+      const colors = ['#059669', '#d97706', '#e11d48', '#64748b'];
+      return (
+        <div className="flex flex-col">
+          {!hasReal && <PlaceholderBanner />}
+          <div className={`${heightClass} w-full`}>
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={chartData}
+                  dataKey="count"
+                  nameKey="status"
+                  cx="50%"
+                  cy="48%"
+                  innerRadius={compact ? 42 : 52}
+                  outerRadius={compact ? 70 : 84}
+                  paddingAngle={2}
+                >
+                  {chartData.map((entry, idx) => (
+                    <Cell key={entry.status} fill={colors[idx % colors.length]} />
+                  ))}
+                </Pie>
+                <Tooltip
+                  formatter={(val, name, props) => {
+                    const amt = (props?.payload as { amount?: number })?.amount ?? 0;
+                    return [`${val} entries (${formatINR(amt)})`, String(name)];
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      );
+    }
+
+    case 'expense_top_vendors': {
+      const hasReal = data.expenseTopVendors.length > 0;
+      const chartData = hasReal ? data.expenseTopVendors : SAMPLE_EXPENSE_VENDORS;
+      return (
+        <div className="flex flex-col">
+          {!hasReal && <PlaceholderBanner />}
+          <div className={`${heightClass} w-full`}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} layout="vertical">
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis type="number" tick={{ fontSize: 11 }} />
+                <YAxis type="category" dataKey="vendor" width={115} tick={{ fontSize: 10 }} />
+                <Tooltip formatter={(val) => formatINR(Number(val ?? 0), true)} />
+                <Bar dataKey="amount" name="Spent" fill="#0f766e" radius={[0, 6, 6, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      );
+    }
 
     case 'stay_length_dist':
       return (

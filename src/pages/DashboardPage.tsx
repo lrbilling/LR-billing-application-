@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  BarChart3,
   BedDouble,
   CalendarArrowDown,
   CalendarArrowUp,
@@ -12,21 +11,8 @@ import {
   Loader2,
   ReceiptText,
   RefreshCw,
-  SlidersHorizontal,
 } from 'lucide-react';
-import {
-  fetchAdminAnalytics,
-  fetchDashboardWidgets,
-  saveDashboardWidgets,
-  type AdminAnalyticsResponse,
-  type AnalyticsWidgetId,
-} from '../services/analyticsApi';
-import {
-  ANALYTICS_WIDGET_CATALOG,
-  AnalyticsWidgetChart,
-  WIDGET_BY_ID,
-} from '../components/analytics/AnalyticsWidgets';
-import { Modal } from '../components/ui/Modal';
+import { PinnedWidgetsSection } from '../components/analytics/PinnedWidgetsSection';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -37,13 +23,12 @@ import {
   type DashboardSummary,
 } from '../types';
 import { formatINR } from '../utils/currency';
-import { addDaysISO, calculateNights, formatDateDDMMYYYY, getTodayISO } from '../utils/dates';
+import { calculateNights, formatDateDDMMYYYY, getTodayISO } from '../utils/dates';
 import { CheckOutModal } from '../components/bookings/CheckOutModal';
 import { WalkInModal } from '../components/bookings/WalkInModal';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { DateInput } from '../components/ui/DateInput';
 import { ErrorBanner } from '../components/ui/ErrorBanner';
 import { EmptyState } from '../components/ui/EmptyState';
 
@@ -74,76 +59,6 @@ export function DashboardPage() {
   const [walkInModalOpen, setWalkInModalOpen] = useState(false);
   const [checkInTarget, setCheckInTarget] = useState<Booking | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
-
-  // Admin-only customizable analytics widgets state
-  const todayISO = getTodayISO();
-  const [analyticsStart, setAnalyticsStart] = useState(addDaysISO(todayISO, -180));
-  const [analyticsEnd, setAnalyticsEnd] = useState(todayISO);
-  const [analyticsData, setAnalyticsData] = useState<AdminAnalyticsResponse | null>(null);
-  const [pinnedWidgets, setPinnedWidgets] = useState<AnalyticsWidgetId[]>([
-    'revenue_vs_expense',
-    'occupancy_trend',
-    'booking_sources',
-  ]);
-  const [maxPinned, setMaxPinned] = useState(3);
-  const [customizeOpen, setCustomizeOpen] = useState(false);
-  const [draftWidgets, setDraftWidgets] = useState<AnalyticsWidgetId[]>([]);
-  const [savingWidgets, setSavingWidgets] = useState(false);
-  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
-
-  const loadAnalytics = useCallback(async (start: string, end: string) => {
-    if (!isAdmin || !start || !end || end < start) return;
-    setLoadingAnalytics(true);
-    try {
-      const [data, prefs] = await Promise.all([
-        fetchAdminAnalytics(start, end),
-        fetchDashboardWidgets(),
-      ]);
-      setAnalyticsData(data);
-      setPinnedWidgets(prefs.pinnedWidgets);
-      setMaxPinned(prefs.maxPinned || 3);
-    } catch {
-      setAnalyticsData(null);
-    } finally {
-      setLoadingAnalytics(false);
-    }
-  }, [isAdmin]);
-
-  const handleOpenCustomize = () => {
-    setDraftWidgets([...pinnedWidgets]);
-    setCustomizeOpen(true);
-  };
-
-  const handleToggleDraftWidget = (id: AnalyticsWidgetId) => {
-    setDraftWidgets((prev) => {
-      if (prev.includes(id)) return prev.filter((x) => x !== id);
-      if (prev.length >= maxPinned) {
-        showToast(`You can select up to ${maxPinned} widgets for the Dashboard.`, 'warning');
-        return prev;
-      }
-      return [...prev, id];
-    });
-  };
-
-  const handleSaveWidgets = async () => {
-    setSavingWidgets(true);
-    try {
-      const res = await saveDashboardWidgets(draftWidgets);
-      setPinnedWidgets(res.pinnedWidgets);
-      setCustomizeOpen(false);
-      showToast('Dashboard widgets updated.', 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to save widgets.', 'error');
-    } finally {
-      setSavingWidgets(false);
-    }
-  };
-
-  useEffect(() => {
-    if (isAdmin) {
-      void loadAnalytics(analyticsStart, analyticsEnd);
-    }
-  }, [isAdmin, analyticsStart, analyticsEnd, loadAnalytics]);
 
   const loadSummary = useCallback(async (isRefresh = false) => {
     if (isRefresh) {
@@ -506,181 +421,13 @@ export function DashboardPage() {
 
           {/* Admin-only Customizable Analytics Widgets */}
           {isAdmin && (
-            <section aria-label="Admin analytics" className="space-y-4">
-              <Card className="p-4 sm:p-5">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <BarChart3 className="h-4 w-4 text-teal-700" />
-                      <h2 className="text-base font-semibold text-slate-900">Admin Analytics</h2>
-                      <Badge tone="slate">
-                        {pinnedWidgets.length} / {maxPinned} pinned
-                      </Badge>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Your chosen live widgets from the full Admin Analytics suite.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <div className="w-36">
-                      <DateInput label="From" value={analyticsStart} onChange={setAnalyticsStart} />
-                    </div>
-                    <div className="w-36">
-                      <DateInput
-                        label="To"
-                        value={analyticsEnd}
-                        min={analyticsStart || undefined}
-                        onChange={setAnalyticsEnd}
-                      />
-                    </div>
-                    {([
-                      { label: '3M', days: 90 },
-                      { label: '6M', days: 180 },
-                      { label: '1Y', days: 365 },
-                    ] as const).map((p) => (
-                      <button
-                        key={p.label}
-                        type="button"
-                        onClick={() => {
-                          setAnalyticsStart(addDaysISO(todayISO, -p.days));
-                          setAnalyticsEnd(todayISO);
-                        }}
-                        className="mb-0.5 min-h-9 cursor-pointer rounded-lg bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200"
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="mb-0.5"
-                      onClick={handleOpenCustomize}
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
-                      Customize
-                    </Button>
-                    <Link
-                      to="/analytics"
-                      className="mb-0.5 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-teal-700 px-3 text-xs font-semibold text-white hover:bg-teal-800"
-                    >
-                      <BarChart3 className="h-3.5 w-3.5" />
-                      View All
-                    </Link>
-                  </div>
-                </div>
-              </Card>
-
-              {loadingAnalytics && !analyticsData ? (
-                <Card className="flex min-h-48 items-center justify-center p-8">
-                  <Loader2 className="h-5 w-5 animate-spin text-teal-700" />
-                </Card>
-              ) : analyticsData && pinnedWidgets.length > 0 ? (
-                <div
-                  className={`grid grid-cols-1 gap-6 ${
-                    pinnedWidgets.length === 1
-                      ? ''
-                      : pinnedWidgets.length === 2
-                        ? 'lg:grid-cols-2'
-                        : 'xl:grid-cols-3'
-                  }`}
-                >
-                  {pinnedWidgets.map((wid) => {
-                    const meta = WIDGET_BY_ID[wid];
-                    if (!meta) return null;
-                    return (
-                      <Card key={wid} className="p-4 sm:p-5">
-                        <div className="mb-3 flex items-start justify-between gap-2">
-                          <div>
-                            <h3 className="text-sm font-semibold text-slate-900">{meta.title}</h3>
-                            <p className="text-[11px] text-slate-500">{meta.description}</p>
-                          </div>
-                        </div>
-                        <AnalyticsWidgetChart id={wid} data={analyticsData} compact />
-                      </Card>
-                    );
-                  })}
-                </div>
-              ) : (
-                <Card className="p-6 text-center text-sm text-slate-500">
-                  No widgets pinned yet. Click <strong>Customize</strong> or open{' '}
-                  <Link to="/analytics" className="font-semibold text-teal-700 hover:underline">
-                    Admin Analytics
-                  </Link>{' '}
-                  to pin up to {maxPinned} charts here.
-                </Card>
-              )}
-
-              <Modal
-                open={customizeOpen}
-                onClose={() => !savingWidgets && setCustomizeOpen(false)}
-                title="Customize Dashboard Widgets"
-                description={`Select up to ${maxPinned} charts from Admin Analytics to pin on your main Dashboard.`}
-                maxWidthClass="max-w-2xl"
-              >
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between text-xs text-slate-600">
-                    <span>
-                      Selected: <strong className="text-teal-800">{draftWidgets.length}</strong> /{' '}
-                      {maxPinned}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setDraftWidgets([])}
-                      className="cursor-pointer font-medium text-slate-500 hover:text-slate-800"
-                    >
-                      Clear all
-                    </button>
-                  </div>
-                  <div className="grid max-h-96 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                    {ANALYTICS_WIDGET_CATALOG.map((w) => {
-                      const active = draftWidgets.includes(w.id);
-                      return (
-                        <button
-                          key={w.id}
-                          type="button"
-                          onClick={() => handleToggleDraftWidget(w.id)}
-                          className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-left transition ${
-                            active
-                              ? 'border-teal-600 bg-teal-50/70 ring-1 ring-teal-500/40'
-                              : 'border-slate-200 bg-white hover:bg-slate-50'
-                          }`}
-                        >
-                          <div
-                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${
-                              active
-                                ? 'border-teal-700 bg-teal-700 text-white'
-                                : 'border-slate-300 bg-white'
-                            }`}
-                          >
-                            {active ? '✓' : ''}
-                          </div>
-                          <div>
-                            <p className="text-xs font-semibold text-slate-900">{w.title}</p>
-                            <p className="mt-0.5 text-[11px] text-slate-500">{w.description}</p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
-                    <Button
-                      variant="secondary"
-                      onClick={() => setCustomizeOpen(false)}
-                      disabled={savingWidgets}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      variant="primary"
-                      isLoading={savingWidgets}
-                      onClick={() => void handleSaveWidgets()}
-                    >
-                      Save Widgets
-                    </Button>
-                  </div>
-                </div>
-              </Modal>
-            </section>
+            <PinnedWidgetsSection
+              page="dashboard"
+              title="Admin Analytics"
+              subtitle="Pin any number of live charts from the full Admin Analytics suite."
+              analyticsLinkTo="/analytics"
+              analyticsLinkLabel="View All"
+            />
           )}
         </>
       ) : null}

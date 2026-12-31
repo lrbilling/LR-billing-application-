@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Ban,
+  BarChart3,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -39,6 +41,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorBanner } from '../components/ui/ErrorBanner';
 import { Input } from '../components/ui/Input';
 import { Modal } from '../components/ui/Modal';
+import { PinnedWidgetsSection } from '../components/analytics/PinnedWidgetsSection';
 
 const PAYMENT_MODES: ExpensePaymentMode[] = ['cash', 'upi', 'card', 'bank_transfer', 'other'];
 
@@ -47,7 +50,7 @@ export function ExpensesPage() {
   const { showToast } = useToast();
   const today = getTodayIST();
 
-  const [tab, setTab] = useState<'list' | 'summary' | 'categories'>('list');
+  const [tab, setTab] = useState<'list' | 'summary' | 'analytics' | 'categories'>('list');
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
@@ -417,6 +420,15 @@ export function ExpensesPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <Link
+              to="/analytics?category=expenses"
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3.5 text-sm font-medium text-teal-800 transition hover:bg-teal-100"
+            >
+              <BarChart3 className="h-4 w-4" />
+              Expense Analytics
+            </Link>
+          )}
           <Button variant="secondary" onClick={() => void handleExport()}>
             <FileSpreadsheet className="h-4 w-4" />
             Export Excel
@@ -433,12 +445,13 @@ export function ExpensesPage() {
         {[
           { key: 'list', label: 'Expenses List' },
           { key: 'summary', label: 'Summary & Breakdown' },
+          ...(isAdmin ? [{ key: 'analytics', label: 'Analytics Widgets' }] : []),
           ...(isAdmin ? [{ key: 'categories', label: 'Categories & Permissions' }] : []),
         ].map((t) => (
           <button
             key={t.key}
             type="button"
-            onClick={() => setTab(t.key as 'list' | 'summary' | 'categories')}
+            onClick={() => setTab(t.key as 'list' | 'summary' | 'analytics' | 'categories')}
             className={`min-h-9 cursor-pointer rounded-lg px-3.5 text-sm font-medium transition ${
               tab === t.key
                 ? 'bg-teal-700 text-white shadow-xs'
@@ -750,6 +763,17 @@ export function ExpensesPage() {
       )}
 
       {/* TAB: Admin Categories & Permissions */}
+      {tab === 'analytics' && isAdmin && (
+        <PinnedWidgetsSection
+          page="expenses"
+          title="Expense Analytics Widgets"
+          subtitle="Placeholder previews auto-switch to live data once Expenses are finalized. Pin any charts you want here."
+          analyticsLinkTo="/analytics?category=expenses"
+          analyticsLinkLabel="All Expense Charts"
+          defaultCategoryFilter="expenses"
+        />
+      )}
+
       {tab === 'categories' && isAdmin && (
         <div className="space-y-4">
           <Card className="p-4">

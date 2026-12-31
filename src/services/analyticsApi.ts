@@ -5,6 +5,11 @@ export type AnalyticsWidgetId =
   | 'new_vs_returning'
   | 'customer_growth'
   | 'expense_categories'
+  | 'expense_monthly_trend'
+  | 'expense_room_vs_general'
+  | 'expense_payment_modes'
+  | 'expense_verification_status'
+  | 'expense_top_vendors'
   | 'booking_trend'
   | 'payment_modes'
   | 'revenue_vs_expense'
@@ -113,13 +118,20 @@ export interface AdminAnalyticsResponse {
   sourceOccupancyTrend: Array<Record<string, string | number>>;
   sourceOccupancyKeys: string[];
   expenseCategories: Array<{ category: string; amount: number }>;
+  expenseMonthlyTrend: Array<{ month: string; amount: number }>;
+  expenseRoomVsGeneral: Array<{ scope: string; amount: number }>;
+  expensePaymentModes: Array<{ mode: string; amount: number }>;
+  expenseVerificationStatus: Array<{ status: string; count: number; amount: number }>;
+  expenseTopVendors: Array<{ vendor: string; amount: number }>;
   stayLengthDist: Array<{ bucket: string; bookings: number }>;
   bookingOutcomes: Array<{ outcome: string; count: number }>;
 }
 
+export type WidgetPage = 'dashboard' | 'expenses';
+
 export interface DashboardWidgetsPref {
+  page?: WidgetPage;
   pinnedWidgets: AnalyticsWidgetId[];
-  maxPinned: number;
   availableWidgets?: AnalyticsWidgetId[];
 }
 
@@ -150,12 +162,15 @@ export function fetchAdminAnalytics(startDate: string, endDate: string): Promise
   return jsonRequest<AdminAnalyticsResponse>(`/api/admin/analytics?${params.toString()}`);
 }
 
-export function fetchDashboardWidgets(): Promise<DashboardWidgetsPref> {
-  return jsonRequest<DashboardWidgetsPref>('/api/admin/analytics/dashboard-widgets');
+export function fetchDashboardWidgets(page: WidgetPage = 'dashboard'): Promise<DashboardWidgetsPref> {
+  return jsonRequest<DashboardWidgetsPref>(`/api/admin/analytics/dashboard-widgets?page=${page}`);
 }
 
-export function saveDashboardWidgets(pinnedWidgets: AnalyticsWidgetId[]): Promise<DashboardWidgetsPref> {
-  return jsonRequest<DashboardWidgetsPref>('/api/admin/analytics/dashboard-widgets', {
+export function saveDashboardWidgets(
+  pinnedWidgets: AnalyticsWidgetId[],
+  page: WidgetPage = 'dashboard',
+): Promise<DashboardWidgetsPref> {
+  return jsonRequest<DashboardWidgetsPref>(`/api/admin/analytics/dashboard-widgets?page=${page}`, {
     method: 'PUT',
     body: JSON.stringify({ pinnedWidgets }),
   });

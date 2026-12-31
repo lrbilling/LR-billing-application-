@@ -79,6 +79,11 @@ def test_admin_analytics_and_widget_preferences(client: TestClient) -> None:
         "weeklyOccupancyHeatmap",
         "sourceOccupancyTrend",
         "expenseCategories",
+        "expenseMonthlyTrend",
+        "expenseRoomVsGeneral",
+        "expensePaymentModes",
+        "expenseVerificationStatus",
+        "expenseTopVendors",
         "stayLengthDist",
         "bookingOutcomes",
     }
@@ -93,31 +98,46 @@ def test_admin_analytics_and_widget_preferences(client: TestClient) -> None:
     assert any(pm["mode"] == "UPI" and pm["amount"] == 1000.0 for pm in data["paymentModes"])
     assert len(data["weeklyOccupancyHeatmap"]) == 7
 
-    # Default pinned widgets
-    pref0 = client.get("/api/admin/analytics/dashboard-widgets")
+    # Default pinned widgets on dashboard & expenses
+    pref0 = client.get("/api/admin/analytics/dashboard-widgets?page=dashboard")
     assert pref0.status_code == 200
     assert len(pref0.json()["pinnedWidgets"]) == 3
 
-    # Save custom 2 widgets
+    exp0 = client.get("/api/admin/analytics/dashboard-widgets?page=expenses")
+    assert exp0.status_code == 200
+    assert "expense_categories" in exp0.json()["pinnedWidgets"]
+
+    # Unlimited pinning allowed (> 3 widgets succeeds!)
+    five_widgets = [
+        "weekly_occupancy_heatmap",
+        "payment_modes",
+        "booking_sources",
+        "room_revenue",
+        "expense_monthly_trend",
+    ]
     upd = client.put(
-        "/api/admin/analytics/dashboard-widgets",
-        json={"pinnedWidgets": ["weekly_occupancy_heatmap", "payment_modes"]},
+        "/api/admin/analytics/dashboard-widgets?page=dashboard",
+        json={"pinnedWidgets": five_widgets},
     )
     assert upd.status_code == 200
-    assert upd.json()["pinnedWidgets"] == ["weekly_occupancy_heatmap", "payment_modes"]
+    assert upd.json()["pinnedWidgets"] == five_widgets
 
-    # Confirm persisted
-    pref1 = client.get("/api/admin/analytics/dashboard-widgets").json()
-    assert pref1["pinnedWidgets"] == ["weekly_occupancy_heatmap", "payment_modes"]
-
-    # Reject > 3 widgets and unknown widget ID
-    assert (
-        client.put(
-            "/api/admin/analytics/dashboard-widgets",
-            json={"pinnedWidgets": ["booking_sources", "booking_trend", "room_status", "room_revenue"]},
-        ).status_code
-        == 422
+    # Independent expenses widget list
+    exp_upd = client.put(
+        "/api/admin/analytics/dashboard-widgets?page=expenses",
+        json={"pinnedWidgets": ["expense_top_vendors", "expense_verification_status"]},
     )
+    assert exp_upd.status_code == 200
+    assert exp_upd.json()["pinnedWidgets"] == ["expense_top_vendors", "expense_verification_status"]
+
+    # Confirm both persisted independently
+    assert client.get("/api/admin/analytics/dashboard-widgets?page=dashboard").json()["pinnedWidgets"] == five_widgets
+    assert client.get("/api/admin/analytics/dashboard-widgets?page=expenses").json()["pinnedWidgets"] == [
+        "expense_top_vendors",
+        "expense_verification_status",
+    ]
+
+    # Reject unknown widget ID
     assert (
         client.put(
             "/api/admin/analytics/dashboard-widgets",

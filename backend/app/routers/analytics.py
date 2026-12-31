@@ -43,6 +43,11 @@ VALID_WIDGET_IDS = (
     "new_vs_returning",
     "customer_growth",
     "expense_categories",
+    "expense_monthly_trend",
+    "expense_room_vs_general",
+    "expense_payment_modes",
+    "expense_verification_status",
+    "expense_top_vendors",
     "booking_trend",
     "payment_modes",
     "revenue_vs_expense",
@@ -63,7 +68,13 @@ DEFAULT_PINNED_WIDGETS = [
     "booking_sources",
 ]
 
-MAX_PINNED_WIDGETS = 3
+DEFAULT_EXPENSE_PINNED_WIDGETS = [
+    "expense_categories",
+    "expense_monthly_trend",
+    "expense_room_vs_general",
+]
+
+VALID_PREF_PAGES = ("dashboard", "expenses")
 
 PAYMENT_MODE_LABELS = {
     "cash": "Cash",
@@ -112,38 +123,56 @@ def _iter_months(start_d: date, end_d: date) -> list[str]:
 
 
 class UpdateWidgetsInput(BaseModel):
-    pinnedWidgets: list[str] = Field(default_factory=list, max_length=MAX_PINNED_WIDGETS)
+    pinnedWidgets: list[str] = Field(default_factory=list)
 
 
-def _get_saved_widgets(db: Session, user_id: str) -> list[str]:
+def _default_for_page(page: str) -> list[str]:
+    return list(DEFAULT_EXPENSE_PINNED_WIDGETS if page == "expenses" else DEFAULT_PINNED_WIDGETS)
+
+
+def _load_prefs_map(db: Session, user_id: str) -> dict[str, list[str]]:
     pref = db.get(UserDashboardPref, user_id)
     if pref is None:
-        return list(DEFAULT_PINNED_WIDGETS)
+        return {}
     try:
         raw = json.loads(pref.pinned_widgets_json or "[]")
+        # Backwards compatible: legacy list maps to "dashboard"
         if isinstance(raw, list):
-            cleaned = [w for w in raw if isinstance(w, str) and w in VALID_WIDGET_IDS]
-            # Preserve order, deduplicate, cap at MAX_PINNED_WIDGETS
-            seen: set[str] = set()
-            unique: list[str] = []
-            for w in cleaned:
-                if w not in seen:
-                    seen.add(w)
-                    unique.append(w)
-            return unique[:MAX_PINNED_WIDGETS]
+            return {"dashboard": [w for w in raw if isinstance(w, str) and w in VALID_WIDGET_IDS]}
+        if isinstance(raw, dict):
+            out: dict[str, list[str]] = {}
+            for k, v in raw.items():
+                if k in VALID_PREF_PAGES and isinstance(v, list):
+                    out[k] = [w for w in v if isinstance(w, str) and w in VALID_WIDGET_IDS]
+            return out
     except Exception:
         pass
-    return list(DEFAULT_PINNED_WIDGETS)
+    return {}
+
+
+def _get_saved_widgets(db: Session, user_id: str, page: str = "dashboard") -> list[str]:
+    prefs = _load_prefs_map(db, user_id)
+    if page not in prefs:
+        return _default_for_page(page)
+    seen: set[str] = set()
+    unique: list[str] = []
+    for w in prefs[page]:
+        if w not in seen:
+            seen.add(w)
+            unique.append(w)
+    return unique
 
 
 @router.get("/dashboard-widgets")
 def get_dashboard_widgets(
+    page: str = Query(default="dashboard"),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    target_page = page if page in VALID_PREF_PAGES else "dashboard"
     return {
-        "pinnedWidgets": _get_saved_widgets(db, admin.id),
-        "maxPinned": MAX_PINNED_WIDGETS,
+        "page": target_page,
+        "pinnedWidgets": _get_saved_widgets(db, admin.id, target_page),
         "availableWidgets": list(VALID_WIDGET_IDS),
     }
 
@@ -151,9 +180,11 @@ def get_dashboard_widgets(
 @router.put("/dashboard-widgets")
 def save_dashboard_widgets(
     payload: UpdateWidgetsInput,
+    page: str = Query(default="dashboard"),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    target_page = page if page in VALID_PREF_PAGES else "dashboard"
     invalid = [w for w in payload.pinnedWidgets if w not in VALID_WIDGET_IDS]
     if invalid:
         raise HTTPException(
@@ -164,26 +195,23 @@ def save_dashboard_widgets(
     for w in payload.pinnedWidgets:
         if w not in deduped:
             deduped.append(w)
-    if len(deduped) > MAX_PINNED_WIDGETS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"You can pin up to {MAX_PINNED_WIDGETS} widgets on the Dashboard.",
-        )
 
+    prefs_map = _load_prefs_map(db, admin.id)
+    prefs_map[target_page] = deduped
     pref = db.get(UserDashboardPref, admin.id)
     now = datetime.now(timezone.utc)
     if pref is None:
         pref = UserDashboardPref(
             user_id=admin.id,
-            pinned_widgets_json=json.dumps(deduped),
+            pinned_widgets_json=json.dumps(prefs_map),
             updated_at=now,
         )
         db.add(pref)
     else:
-        pref.pinned_widgets_json = json.dumps(deduped)
+        pref.pinned_widgets_json = json.dumps(prefs_map)
         pref.updated_at = now
     db.commit()
-    return {"pinnedWidgets": deduped, "maxPinned": MAX_PINNED_WIDGETS}
+    return {"page": target_page, "pinnedWidgets": deduped}
 
 
 @router.get("")
@@ -454,13 +482,12 @@ def get_admin_analytics(
         if mk in monthly_rev_paise:
             monthly_rev_paise[mk] += int(bill.total_paise or 0)
 
-    # Expenses (non-voided) in range
-    expenses_in_range = list(
+    # Expenses (all in range for verification status chart; non-voided for financial totals)
+    all_expenses_in_range = list(
         db.execute(
             select(Expense)
             .options(joinedload(Expense.category))
             .where(
-                Expense.status != "voided",
                 Expense.expense_date >= start_date,
                 Expense.expense_date <= end_date,
             )
@@ -469,17 +496,52 @@ def get_admin_analytics(
         .scalars()
         .all()
     )
+    expenses_in_range = [e for e in all_expenses_in_range if e.status != "voided"]
     monthly_exp_paise: dict[str, int] = {mk: 0 for mk in months}
     exp_by_cat: dict[str, int] = defaultdict(int)
+    exp_by_scope: dict[str, int] = defaultdict(int)
+    exp_by_mode: dict[str, int] = defaultdict(int)
+    exp_by_vendor: dict[str, int] = defaultdict(int)
+    exp_by_status: dict[str, dict[str, Any]] = {
+        "Verified": {"status": "Verified", "count": 0, "amountPaise": 0},
+        "Pending": {"status": "Pending", "count": 0, "amountPaise": 0},
+        "Returned": {"status": "Returned", "count": 0, "amountPaise": 0},
+        "Voided": {"status": "Voided", "count": 0, "amountPaise": 0},
+    }
     total_expense_paise = 0
-    for exp in expenses_in_range:
+
+    scope_labels = {
+        "general": "General Hotel",
+        "single_room": "Single Room",
+        "multiple_rooms": "Multiple Rooms",
+    }
+    for exp in all_expenses_in_range:
         amt = int(exp.amount_paise or 0)
+        if exp.status == "voided":
+            exp_by_status["Voided"]["count"] += 1
+            exp_by_status["Voided"]["amountPaise"] += amt
+            continue
+        vs_key = (
+            "Verified"
+            if exp.verification_status == "verified"
+            else "Returned"
+            if exp.verification_status == "returned"
+            else "Pending"
+        )
+        exp_by_status[vs_key]["count"] += 1
+        exp_by_status[vs_key]["amountPaise"] += amt
+
         total_expense_paise += amt
         mk = _month_key(exp.expense_date)
         if mk in monthly_exp_paise:
             monthly_exp_paise[mk] += amt
         cat_name = exp.category.name if exp.category else "Uncategorized"
         exp_by_cat[cat_name] += amt
+        exp_by_scope[scope_labels.get(exp.room_scope, "General Hotel")] += amt
+        mode_lbl = PAYMENT_MODE_LABELS.get(exp.payment_mode, (exp.payment_mode or "Other").title())
+        exp_by_mode[mode_lbl] += amt
+        vendor_lbl = (exp.vendor_name or exp.custom_type or cat_name).strip()
+        exp_by_vendor[vendor_lbl] += amt
 
     # Payment modes (from booking_payments in range; excluding refunds from volume mix)
     payments_in_range = list(
@@ -685,6 +747,30 @@ def get_admin_analytics(
             key=lambda x: x["amount"],
             reverse=True,
         ),
+        "expenseMonthlyTrend": [
+            {"month": _month_label(mk), "amount": _rupees(monthly_exp_paise.get(mk, 0))}
+            for mk in months
+        ],
+        "expenseRoomVsGeneral": [
+            {"scope": scope, "amount": _rupees(paise)}
+            for scope, paise in sorted(exp_by_scope.items(), key=lambda x: x[1], reverse=True)
+        ],
+        "expensePaymentModes": [
+            {"mode": mode, "amount": _rupees(paise)}
+            for mode, paise in sorted(exp_by_mode.items(), key=lambda x: x[1], reverse=True)
+        ],
+        "expenseVerificationStatus": [
+            {
+                "status": v["status"],
+                "count": v["count"],
+                "amount": _rupees(v["amountPaise"]),
+            }
+            for v in exp_by_status.values()
+        ],
+        "expenseTopVendors": [
+            {"vendor": v, "amount": _rupees(paise)}
+            for v, paise in sorted(exp_by_vendor.items(), key=lambda x: x[1], reverse=True)[:8]
+        ],
         "stayLengthDist": [
             {"bucket": k, "bookings": v} for k, v in stay_buckets.items()
         ],
