@@ -40,7 +40,6 @@ def generate_report_xlsx(report: ReportResultOut) -> bytes:
         "Check-out Time",
         "Days",
         "Rate / Day (INR)",
-        "Room Subtotal (INR)",
         "Extra Charges (INR)",
         "Discount (INR)",
         "Taxable Amount (INR)",
@@ -59,7 +58,7 @@ def generate_report_xlsx(report: ReportResultOut) -> bytes:
         cell.fill = header_fill
         cell.alignment = Alignment(horizontal="center", vertical="center")
 
-    money_cols = {16, 17, 18, 19, 20, 22, 23, 24, 25}
+    money_cols = {16, 17, 18, 19, 21, 22, 23, 24}
 
     for bill in report.bills:
         source_display = (
@@ -85,7 +84,6 @@ def generate_report_xlsx(report: ReportResultOut) -> bytes:
                 bill.check_out_time,
                 bill.nights,
                 _dec_val(bill.room_price_per_night),
-                _dec_val(bill.room_subtotal),
                 _dec_val(bill.extra_charges_total),
                 _dec_val(bill.discount),
                 _dec_val(bill.taxable_amount),
@@ -121,7 +119,6 @@ def generate_report_xlsx(report: ReportResultOut) -> bytes:
             "",
             total_days,
             "",
-            _dec_val(report.total_room_revenue),
             _dec_val(report.total_extra_charges),
             _dec_val(report.total_discounts),
             total_taxable,
@@ -147,7 +144,7 @@ def generate_report_xlsx(report: ReportResultOut) -> bytes:
 
     widths = [
         16, 13, 13, 12, 18, 22, 15, 9, 9, 11,
-        13, 12, 13, 12, 8, 16, 17, 17, 14, 17,
+        13, 12, 13, 12, 8, 16, 17, 14, 17,
         12, 16, 13, 13, 17,
     ]
     for idx, width in enumerate(widths, start=1):
