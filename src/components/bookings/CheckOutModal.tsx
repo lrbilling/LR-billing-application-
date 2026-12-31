@@ -169,32 +169,38 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
       return;
     }
     let active = true;
-    setLoadingExtendAvail(true);
-    setExtendAvailError(null);
-    setExtendRoomLimitError(null);
-    api
-      .getExtendAvailability(booking.id, extendDate)
-      .then((res) => {
-        if (!active) return;
-        setExtendAvail(res);
-        // Smart pre-selection: keep EVERY currently assigned room that IS available!
-        const keepIds = res.assignedRooms
-          .filter((r) => r.available !== false)
-          .map((r) => r.id);
-        setSelectedExtendRoomIds(res.sameRoomsAvailable ? booking.roomIds : keepIds);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setExtendAvail(null);
-        setExtendAvailError(
-          err instanceof Error ? err.message : 'Unable to check room availability.',
-        );
-      })
-      .finally(() => {
-        if (active) setLoadingExtendAvail(false);
-      });
+    const fetchAvail = () => {
+      setLoadingExtendAvail(true);
+      setExtendAvailError(null);
+      setExtendRoomLimitError(null);
+      api
+        .getExtendAvailability(booking.id, extendDate)
+        .then((res) => {
+          if (!active) return;
+          setExtendAvail(res);
+          // Smart pre-selection: keep EVERY currently assigned room that IS available!
+          const keepIds = res.assignedRooms
+            .filter((r) => r.available !== false)
+            .map((r) => r.id);
+          setSelectedExtendRoomIds(res.sameRoomsAvailable ? booking.roomIds : keepIds);
+        })
+        .catch((err) => {
+          if (!active) return;
+          setExtendAvail(null);
+          setExtendAvailError(
+            err instanceof Error ? err.message : 'Unable to check room availability.',
+          );
+        })
+        .finally(() => {
+          if (active) setLoadingExtendAvail(false);
+        });
+    };
+    fetchAvail();
+    const onFocus = () => fetchAvail();
+    window.addEventListener('focus', onFocus);
     return () => {
       active = false;
+      window.removeEventListener('focus', onFocus);
     };
   }, [booking, mode, extendDate]);
 
@@ -597,8 +603,18 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                   const reservedTypes = extendAvail.byType.filter(
                     (m) => m.heldForReservations > 0,
                   );
+                  const turnoverEntries = Object.entries(
+                    extendAvail.checkOutDayReservations ?? {},
+                  ).filter(([, cnt]) => cnt > 0);
                   return (
                     <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] tabular-nums text-slate-800">
+                      <div className="text-[10px] font-medium text-slate-500">
+                        Checking extended nights:{' '}
+                        <strong className="text-slate-700">
+                          {formatDateDDMMYYYY(booking.checkOutDate)} → {formatDateDDMMYYYY(extendDate)}
+                        </strong>{' '}
+                        ({extendAvail.extraNights} {extendAvail.extraNights === 1 ? 'night' : 'nights'})
+                      </div>
                       <div className="font-semibold text-slate-900">
                         Total — Free: {totals.totalFree}
                         {(totals.maintenanceCount ?? 0) > 0
@@ -663,6 +679,12 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                               )
                               .join(' ')}
                           </span>
+                        </div>
+                      )}
+                      {turnoverEntries.length > 0 && (
+                        <div className="rounded-md border border-sky-200 bg-sky-50 px-2 py-1.5 text-[11px] text-sky-900">
+                          <strong>Incoming on {formatDateDDMMYYYY(extendDate)}:</strong>{' '}
+                          {turnoverEntries.map(([rt, cnt]) => `${cnt}× ${rt}`).join(', ')} reserved checking in that day (guest must vacate by {extendTime || '11:00'}).
                         </div>
                       )}
                     </div>

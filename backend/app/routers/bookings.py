@@ -1577,6 +1577,27 @@ def get_extend_availability(
             same_rooms_ok = False
             conflict_msg = exc.message
 
+    # Also detect incoming reservations checking IN on new_check_out_date (turnover day).
+    # Half-open stay rules mean they don't block the night before, but staff need to know!
+    turnover_res = (
+        db.execute(
+            select(Booking)
+            .options(joinedload(Booking.reservation_room_types))
+            .where(
+                Booking.status == "reserved",
+                Booking.check_in_date == new_check_out_date,
+                Booking.id != booking.id,
+            )
+        )
+        .unique()
+        .scalars()
+        .all()
+    )
+    turnover_counts: dict[str, int] = defaultdict(int)
+    for tb in turnover_res:
+        for rtype, cnt in _booking_room_counts_by_type(tb).items():
+            turnover_counts[rtype] += cnt
+
     return {
         "bookingId": booking.id,
         "currentCheckOutDate": old_date.isoformat(),
@@ -1597,6 +1618,7 @@ def get_extend_availability(
         ],
         "byType": meta_by_type,
         "totals": summarize_walk_in_meta(meta_by_type),
+        "checkOutDayReservations": dict(turnover_counts),
     }
 
 

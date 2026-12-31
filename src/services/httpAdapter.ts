@@ -433,6 +433,7 @@ export const httpAdapter: ApiService = {
     const params = new URLSearchParams({ newCheckOutDate });
     const raw = await request<ExtendAvailabilityResponse>(
       `/api/bookings/${encodeURIComponent(bookingId)}/extend-availability?${params.toString()}`,
+      { cache: 'no-store' },
     );
     return {
       ...raw,

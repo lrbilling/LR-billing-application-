@@ -421,6 +421,7 @@ export interface ExtendAvailabilityResponse {
   freeRooms: ExtendAvailabilityRoom[];
   byType: WalkInRoomTypeMeta[];
   totals?: WalkInRoomTypeTotals;
+  checkOutDayReservations?: Record<string, number>;
 }
 
 export interface UpdateBookingDatesInput {
