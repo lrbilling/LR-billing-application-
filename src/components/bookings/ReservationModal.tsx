@@ -353,7 +353,7 @@ export function ReservationModal({
             error={phoneError}
             enableGuestAutocomplete
             onSelectGuest={(found) => {
-              setGuestName((prev) => prev || found.name);
+              setGuestName(found.name);
             }}
             required
           />

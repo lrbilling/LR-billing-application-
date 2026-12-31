@@ -383,7 +383,10 @@ export function PhoneInput({
                 <li key={guest.id}>
                   <button
                     type="button"
-                    onClick={() => handlePickSuggestion(guest)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handlePickSuggestion(guest);
+                    }}
                     className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-teal-50"
                   >
                     <span className="flex min-w-0 items-center gap-2">

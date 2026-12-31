@@ -270,27 +270,30 @@ export function WalkInModal({
   }, [open, checkInDate, checkOutDate, validDateRange, checkInReservation?.id]);
 
   // Returning guest lookup
-  const triggerLookup = useCallback(async (raw: string) => {
-    const normalized = normalizePhone(raw);
-    if (!isValidPhone(normalized, phoneCountry) || normalized === lastLookedUpRef.current) return;
-    lastLookedUpRef.current = normalized;
-    setLookingUpGuest(true);
-    try {
-      const found = await api.lookupGuestByPhone(normalized);
-      if (found) {
-        setReturningGuest(found);
-        setGuestName((prev) => prev || found.name);
-        setGuestAddress((prev) => prev || (found.address ?? ''));
-        setGuestGstin((prev) => prev || (found.gstin ?? ''));
-      } else {
-        setReturningGuest(null);
+  const triggerLookup = useCallback(
+    async (raw: string) => {
+      const normalized = normalizePhone(raw);
+      if (!isValidPhone(normalized, phoneCountry) || normalized === lastLookedUpRef.current) return;
+      lastLookedUpRef.current = normalized;
+      setLookingUpGuest(true);
+      try {
+        const found = await api.lookupGuestByPhone(normalized);
+        if (found) {
+          setReturningGuest(found);
+          setGuestName((prev) => prev || found.name);
+          setGuestAddress((prev) => prev || (found.address ?? ''));
+          setGuestGstin((prev) => prev || (found.gstin ?? ''));
+        } else {
+          setReturningGuest(null);
+        }
+      } catch {
+        // non-blocking
+      } finally {
+        setLookingUpGuest(false);
       }
-    } catch {
-      // non-blocking
-    } finally {
-      setLookingUpGuest(false);
-    }
-  }, []);
+    },
+    [phoneCountry],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -692,9 +695,11 @@ export function WalkInModal({
               loading={lookingUpGuest}
               enableGuestAutocomplete
               onSelectGuest={(found) => {
+                lastLookedUpRef.current = normalizePhone(found.phone);
                 setReturningGuest(found);
-                setGuestName((prev) => prev || found.name);
-                setGuestAddress((prev) => prev || (found.address ?? ''));
+                setGuestName(found.name);
+                setGuestAddress(found.address ?? '');
+                setGuestGstin(found.gstin ?? '');
               }}
               required
             />
