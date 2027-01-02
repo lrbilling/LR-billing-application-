@@ -223,6 +223,22 @@ export const expensesApi = {
       body: JSON.stringify({ reason }),
     });
   },
+  async deleteExpense(id: string): Promise<void> {
+    const res = await fetch(`${env.apiBaseUrl}/api/expenses/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      let msg = `Delete failed (${res.status}).`;
+      try {
+        const body = await res.json();
+        if (body?.detail) msg = String(body.detail);
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+  },
   listReceipts(expenseId: string) {
     return req<ExpenseReceipt[]>(`/api/expenses/${encodeURIComponent(expenseId)}/receipts`);
   },

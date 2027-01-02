@@ -287,3 +287,60 @@ def test_expenses_year_month_filter_postgres_portable(client: TestClient, db_ses
     prev_only = client.get(f"/api/expenses?year={other_year}&month=1")
     assert prev_only.status_code == 200, prev_only.text
     assert [e["description"] for e in prev_only.json()] == ["Previous year expense"]
+
+
+def test_delete_voided_expense_admin_only_and_unlinks_maintenance(
+    client: TestClient,
+    staff_client: TestClient,
+    db_session: Session,
+) -> None:
+    seed_real_rooms(db_session)
+    seed_expense_categories(db_session, apply_default_permissions=True)
+    today = today_ist().isoformat()
+
+    cats = client.get("/api/expenses/categories").json()
+    staff_cat = next(c for c in cats if c["allowStaff"])
+
+    # Create an expense linked to a room maintenance fix so FK unlinking is tested too
+    rooms = client.get("/api/rooms").json()
+    room_id = rooms[0]["id"]
+    mnt = client.post(
+        f"/api/rooms/{room_id}/maintenance",
+        json={"startDate": today, "issueDescription": "Fan repair"},
+    )
+    assert mnt.status_code == 201, mnt.text
+    mnt_id = mnt.json()["id"]
+    fixed = client.post(
+        f"/api/rooms/{room_id}/maintenance/{mnt_id}/fix",
+        json={"fixedDate": today, "repairCost": 450},
+    )
+    assert fixed.status_code == 200, fixed.text
+    exp_id = fixed.json()["expenseId"]
+    assert exp_id
+
+    # Active expense cannot be deleted (405) by either role
+    assert client.delete(f"/api/expenses/{exp_id}").status_code == 405
+    assert staff_client.delete(f"/api/expenses/{exp_id}").status_code == 405
+
+    # Void the expense
+    voided = client.post(f"/api/expenses/{exp_id}/void", json={"reason": "Entered in error"})
+    assert voided.status_code == 200, voided.text
+
+    # Staff still blocked (403)
+    assert staff_client.delete(f"/api/expenses/{exp_id}").status_code == 403
+
+    # Admin can permanently delete (204) and maintenance row remains intact with expenseId=None
+    deleted = client.delete(f"/api/expenses/{exp_id}")
+    assert deleted.status_code == 204, deleted.text
+    assert client.get(f"/api/expenses/{exp_id}").status_code == 404
+    mnt_list = client.get(f"/api/rooms/{room_id}/maintenance").json()
+    assert any(m["id"] == mnt_id and m["expenseId"] is None for m in mnt_list)
+
+    # Also verify a regular staff-created voided expense follows same RBAC
+    s_exp = staff_client.post(
+        "/api/expenses",
+        json={"expenseDate": today, "categoryId": staff_cat["id"], "description": "Typo", "amount": 99},
+    ).json()
+    assert client.post(f"/api/expenses/{s_exp['id']}/void", json={"reason": "Typo"}).status_code == 200
+    assert staff_client.delete(f"/api/expenses/{s_exp['id']}").status_code == 403
+    assert client.delete(f"/api/expenses/{s_exp['id']}").status_code == 204

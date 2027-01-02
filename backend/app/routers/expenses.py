@@ -15,7 +15,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import extract, func, or_, select
+from sqlalchemy import extract, func, inspect, or_, select, text, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
@@ -27,6 +27,7 @@ from app.models import (
     ExpenseReceipt,
     ExpenseRoom,
     Room,
+    RoomMaintenance,
     User,
 )
 from app.services.audit import write_audit_log
@@ -783,12 +784,54 @@ def update_expense(
     return _serialize_expense(_get_expense_or_404(db, exp.id))
 
 
-@router.delete("/{expense_id}")
-def delete_expense_blocked(expense_id: str) -> None:
-    raise HTTPException(
-        status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
-        detail="Expenses cannot be permanently deleted. Admin must void them with a reason.",
+@router.delete("/{expense_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_expense(
+    expense_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    exp = _get_expense_or_404(db, expense_id)
+    if exp.status != "voided":
+        raise HTTPException(
+            status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
+            detail="Only voided expenses can be permanently deleted. Please void the expense first.",
+        )
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only an Admin can permanently delete voided expenses.",
+        )
+
+    details = {
+        "expenseCode": exp.expense_code,
+        "category": exp.category.name if exp.category else None,
+        "description": exp.description,
+        "amount": str(paise_to_rupees(exp.amount_paise)),
+        "voidReason": exp.void_reason,
+    }
+    # Clear optional NO ACTION FK references before deleting so Postgres never raises FK violations
+    db.execute(
+        update(RoomMaintenance)
+        .where(RoomMaintenance.expense_id == exp.id)
+        .values(expense_id=None)
     )
+    bind = db.get_bind()
+    if bind is not None and inspect(bind).has_table("fixed_assets"):
+        db.execute(
+            text("UPDATE fixed_assets SET purchase_expense_id = NULL WHERE purchase_expense_id = :eid"),
+            {"eid": exp.id},
+        )
+    write_audit_log(
+        db,
+        actor=current_user,
+        action="expense.deleted",
+        entity_type="expense",
+        entity_id=exp.id,
+        details=details,
+    )
+    db.delete(exp)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ---------------------------------------------------------------------------

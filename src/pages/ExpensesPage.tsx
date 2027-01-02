@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Trash2,
   Wallet,
 } from 'lucide-react';
 import { env } from '../config/env';
@@ -77,8 +78,9 @@ export function ExpensesPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Void modal
+  // Void & Delete modals
   const [voidTarget, setVoidTarget] = useState<ExpenseItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ExpenseItem | null>(null);
   const [reasonText, setReasonText] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -274,6 +276,21 @@ export function ExpensesPage() {
       await loadAll();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Action failed.', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setBusyId(deleteTarget.id);
+    try {
+      await expensesApi.deleteExpense(deleteTarget.id);
+      showToast(`Deleted expense ${deleteTarget.expenseCode}.`, 'success');
+      setDeleteTarget(null);
+      await loadAll();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Delete failed.', 'error');
     } finally {
       setBusyId(null);
     }
@@ -587,6 +604,17 @@ export function ExpensesPage() {
                                 className="text-rose-700 hover:bg-rose-50"
                               >
                                 <Ban className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                            {isAdmin && exp.status === 'voided' && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title="Delete Expense Permanently"
+                                onClick={() => setDeleteTarget(exp)}
+                                className="text-rose-600 hover:bg-rose-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
                               </Button>
                             )}
                           </div>
@@ -905,6 +933,43 @@ export function ExpensesPage() {
               onClick={() => void handleConfirmVoid()}
             >
               Confirm Void
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Permanent Delete Confirmation Modal (Admin, voided expenses only) */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => !busyId && setDeleteTarget(null)}
+        title={`Delete ${deleteTarget?.expenseCode ?? ''} permanently?`}
+        description="This removes the voided expense record from the database permanently."
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          {deleteTarget && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+              <p className="font-semibold">
+                {deleteTarget.categoryName} · ₹{deleteTarget.amount}
+              </p>
+              <p className="mt-0.5 text-rose-800">{deleteTarget.description}</p>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => setDeleteTarget(null)}
+              disabled={Boolean(busyId)}
+            >
+              Keep
+            </Button>
+            <Button
+              variant="danger"
+              isLoading={busyId === deleteTarget?.id}
+              onClick={() => void handleConfirmDelete()}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete Permanently
             </Button>
           </div>
         </div>
