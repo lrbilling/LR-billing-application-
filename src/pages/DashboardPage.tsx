@@ -4,7 +4,6 @@ import {
   BedDouble,
   CalendarArrowDown,
   CalendarArrowUp,
-  CalendarPlus,
   CheckCircle2,
   Clock,
   IndianRupee,
@@ -133,13 +132,6 @@ export function DashboardPage() {
             {!refreshing && <RefreshCw className="h-4 w-4" />}
             Refresh
           </Button>
-          <Link
-            to="/bookings/new"
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 focus-visible:outline-none"
-          >
-            <CalendarPlus className="h-4 w-4" />
-            New Booking
-          </Link>
         </div>
       </div>
 
