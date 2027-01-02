@@ -543,3 +543,174 @@ def test_extend_same_day_time_extension(client: TestClient) -> None:
     assert body["booking"]["checkOutTime"] == "16:00"
     assert body["bill"]["nights"] == 1
     assert float(body["bill"]["totalAmount"]) == 2000.0
+
+
+def test_extend_with_custom_rate_higher_and_lower(client: TestClient) -> None:
+    r_high = client.post(
+        "/api/rooms",
+        json={"number": "2051", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    r_low = client.post(
+        "/api/rooms",
+        json={"number": "2052", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    today = date.today()
+    d1 = today + timedelta(days=1)
+    d3 = today + timedelta(days=3)
+
+    # Higher custom rate: 1n @ 2000 + 2n @ 2500 = 7000
+    c_high = _create_walk_in(
+        client,
+        room_id=r_high["id"],
+        guest_name="Custom High",
+        guest_phone="9876502051",
+        check_in=today,
+        check_out=d1,
+    )
+    ext_high = client.post(
+        f"/api/bookings/{c_high['booking']['id']}/extend",
+        json={
+            "newCheckOutDate": d3.isoformat(),
+            "newCheckOutTime": "11:00",
+            "customRatePerNight": 2500,
+            "reason": "Peak weekend rate",
+        },
+    )
+    assert ext_high.status_code == 200, ext_high.text
+    b_high = ext_high.json()["bill"]
+    assert b_high["nights"] == 3
+    assert float(b_high["totalAmount"]) == 7000.0
+    assert any(
+        "Custom extension rate (2n)" in c["description"] and float(c["amount"]) == 1000.0
+        for c in b_high["extraCharges"]
+    )
+    assert round(float(b_high["taxableAmount"]) + float(b_high["taxAmount"]), 2) == 7000.0
+
+    # Lower custom rate: 1n @ 2000 + 2n @ 1500 = 5000 (discount 1000)
+    c_low = _create_walk_in(
+        client,
+        room_id=r_low["id"],
+        guest_name="Custom Low",
+        guest_phone="9876502052",
+        check_in=today,
+        check_out=d1,
+    )
+    ext_low = client.post(
+        f"/api/bookings/{c_low['booking']['id']}/extend",
+        json={
+            "newCheckOutDate": d3.isoformat(),
+            "newCheckOutTime": "11:00",
+            "customRatePerNight": 1500,
+            "reason": "Loyalty discount rate",
+        },
+    )
+    assert ext_low.status_code == 200, ext_low.text
+    b_low = ext_low.json()["bill"]
+    assert b_low["nights"] == 3
+    assert float(b_low["discount"]) == 1000.0
+    assert float(b_low["totalAmount"]) == 5000.0
+    assert round(float(b_low["taxableAmount"]) + float(b_low["taxAmount"]), 2) == 5000.0
+
+
+def test_extend_non_bill_ignores_custom_rate(client: TestClient) -> None:
+    room = client.post(
+        "/api/rooms",
+        json={"number": "2053", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    today = date.today()
+    created = _create_walk_in(
+        client,
+        room_id=room["id"],
+        guest_name="Owner Custom",
+        guest_phone="9876502053",
+        check_in=today,
+        check_out=today + timedelta(days=1),
+        booking_type="non_bill",
+    )
+    ext = client.post(
+        f"/api/bookings/{created['booking']['id']}/extend",
+        json={
+            "newCheckOutDate": (today + timedelta(days=2)).isoformat(),
+            "newCheckOutTime": "11:00",
+            "customRatePerNight": 3000,
+        },
+    )
+    assert ext.status_code == 200, ext.text
+    bill = ext.json()["bill"]
+    assert float(bill["totalAmount"]) == 0.0
+    assert float(bill["taxRate"]) == 0.0
+    assert float(bill["taxAmount"]) == 0.0
+
+
+def test_edit_checked_out_bill_updates_guest_rate_and_nights(client: TestClient) -> None:
+    room = client.post(
+        "/api/rooms",
+        json={"number": "2060", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    today = date.today()
+    created = _create_walk_in(
+        client,
+        room_id=room["id"],
+        guest_name="Old Name",
+        guest_phone="9876502060",
+        check_in=today,
+        check_out=today + timedelta(days=1),
+    )
+    booking_id = created["booking"]["id"]
+
+    co = client.post(
+        f"/api/bookings/{booking_id}/check-out",
+        json={
+            "actualCheckOutDate": today.isoformat(),
+            "actualCheckOutTime": "10:00",
+            "extraAmount": 0,
+        },
+    )
+    assert co.status_code == 200, co.text
+
+    # Edit bill AFTER check-out: update guest details, rate, nights, extra charge, discount, GST
+    upd = client.put(
+        f"/api/bookings/{booking_id}/bill",
+        json={
+            "extraCharges": [{"description": "Laundry", "amount": 200}],
+            "discount": 100,
+            "taxRate": 12,
+            "paymentStatus": "unpaid",  # checked-out bills must remain paid in full
+            "placeOfSupply": "Karnataka",
+            "roomPricePerNight": 2500,
+            "nights": 2,
+            "guestName": "Updated Guest",
+            "guestPhone": "9876502061",
+            "guestAddress": "12 MG Road, Bengaluru",
+            "guestGstin": "29abcde1234f1z5",
+        },
+    )
+    assert upd.status_code == 200, upd.text
+    bill = upd.json()
+    # 2 * 2500 + 200 - 100 = 5100
+    assert bill["nights"] == 2
+    assert float(bill["roomPricePerNight"]) == 2500.0
+    assert float(bill["roomSubtotal"]) == 5000.0
+    assert float(bill["extraChargesTotal"]) == 200.0
+    assert float(bill["discount"]) == 100.0
+    assert float(bill["totalAmount"]) == 5100.0
+    assert float(bill["amountReceived"]) == 5100.0
+    assert float(bill["balance"]) == 0.0
+    assert bill["paymentStatus"] == "paid"
+    assert float(bill["taxRate"]) == 12.0
+    assert float(bill["cgstAmount"]) == float(bill["sgstAmount"])
+    assert round(float(bill["taxableAmount"]) + float(bill["taxAmount"]), 2) == 5100.0
+    assert bill["placeOfSupply"] == "Karnataka"
+    assert bill["guestName"] == "Updated Guest"
+    assert bill["guestPhone"] == "+919876502061"
+    assert bill["guestAddress"] == "12 MG Road, Bengaluru"
+    assert bill["guestGstin"] == "29ABCDE1234F1Z5"
+
+    # Verify persisted via GET
+    fetched = client.get(f"/api/bookings/{booking_id}/bill")
+    assert fetched.status_code == 200, fetched.text
+    f_bill = fetched.json()
+    assert f_bill["guestName"] == "Updated Guest"
+    assert f_bill["guestGstin"] == "29ABCDE1234F1Z5"
+    assert float(f_bill["totalAmount"]) == 5100.0
+    assert f_bill["paymentStatus"] == "paid"

@@ -1777,25 +1777,45 @@ def extend_stay_booking(
     old_rate_paise = int(bill.room_price_per_night_paise or 0)
     new_room_label = ", ".join(r.number for r in target_rooms) if target_rooms else old_room_label
     is_nb = is_non_bill_type(booking.booking_type)
+    custom_rate_paise = (
+        rupees_to_paise(payload.custom_rate_per_night)
+        if (payload.custom_rate_per_night is not None and not is_nb)
+        else None
+    )
 
     if room_changed and target_rooms:
         _sync_booking_rooms(db, booking, target_rooms)
-        if not is_nb and extra_nights > 0:
-            new_rate_paise = sum(r.price_per_night_paise for r in target_rooms)
-            rate_diff = new_rate_paise - old_rate_paise
-            if rate_diff > 0:
-                bill.extra_charges.append(
-                    BillExtraCharge(
-                        id=f"chg-{uuid.uuid4().hex[:10]}",
-                        bill_id=bill.id,
-                        description=f"Room change upgrade ({old_room_label} → {new_room_label}, {extra_nights}n)",
-                        amount_paise=rate_diff * extra_nights,
-                        sac="996311",
-                    )
+
+    if not is_nb and extra_nights > 0:
+        if custom_rate_paise is not None:
+            target_nightly_paise = custom_rate_paise
+        elif room_changed and target_rooms:
+            target_nightly_paise = sum(r.price_per_night_paise for r in target_rooms)
+        else:
+            target_nightly_paise = old_rate_paise
+
+        rate_diff = target_nightly_paise - old_rate_paise
+        if rate_diff > 0:
+            if custom_rate_paise is not None:
+                desc = (
+                    f"Custom extension rate ({old_room_label} → {new_room_label}, {extra_nights}n)"
+                    if room_changed
+                    else f"Custom extension rate ({extra_nights}n)"
                 )
-                db.flush()
-            elif rate_diff < 0:
-                bill.discount_paise = int(bill.discount_paise or 0) + abs(rate_diff) * extra_nights
+            else:
+                desc = f"Room change upgrade ({old_room_label} → {new_room_label}, {extra_nights}n)"
+            bill.extra_charges.append(
+                BillExtraCharge(
+                    id=f"chg-{uuid.uuid4().hex[:10]}",
+                    bill_id=bill.id,
+                    description=desc,
+                    amount_paise=rate_diff * extra_nights,
+                    sac="996311",
+                )
+            )
+            db.flush()
+        elif rate_diff < 0:
+            bill.discount_paise = int(bill.discount_paise or 0) + abs(rate_diff) * extra_nights
 
     booking.check_out_date = new_date
     booking.check_out_time = new_time
@@ -1868,6 +1888,9 @@ def extend_stay_booking(
             "newCheckOutDate": new_date.isoformat(),
             "newCheckOutTime": new_time,
             "extraNights": extra_nights,
+            "customRatePerNight": (
+                str(paise_to_rupees(custom_rate_paise)) if custom_rate_paise is not None else None
+            ),
             "previousTotal": str(paise_to_rupees(prev_total_paise)),
             "newTotal": str(paise_to_rupees(bill.total_paise)),
             "reason": clean_reason,

@@ -391,6 +391,7 @@ class ExtendStayInput(CamelModel):
     new_check_out_date: date
     new_check_out_time: str = Field(default="11:00")
     new_room_ids: Optional[list[str]] = None
+    custom_rate_per_night: Optional[Decimal] = Field(default=None, gt=0)
     reason: Optional[str] = Field(default=None, max_length=500)
 
     @field_validator("new_check_out_time")
@@ -575,6 +576,19 @@ class UpdateBillInput(CamelModel):
     payment_status: PaymentStatus
     amount_received: Optional[Decimal] = Field(default=None, ge=0)
     place_of_supply: Optional[str] = Field(default=None, max_length=120)
+    room_price_per_night: Optional[Decimal] = Field(default=None, ge=0)
+    nights: Optional[int] = Field(default=None, ge=1, le=365)
+    guest_name: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    guest_phone: Optional[str] = Field(default=None, min_length=7, max_length=32)
+    guest_address: Optional[str] = Field(default=None, max_length=500)
+    guest_gstin: Optional[str] = Field(default=None, max_length=32)
+
+    @field_validator("guest_phone")
+    @classmethod
+    def check_optional_bill_phone(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return validate_mobile_number(value)
 
 
 class BookingMutationOut(CamelModel):

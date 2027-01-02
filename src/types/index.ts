@@ -385,6 +385,7 @@ export interface ExtendStayInput {
   newCheckOutDate: string;
   newCheckOutTime: string;
   newRoomIds?: string[];
+  customRatePerNight?: number;
   reason?: string;
 }
 
@@ -531,6 +532,12 @@ export interface UpdateBillInput {
   paymentStatus: PaymentStatus;
   amountReceived?: number;
   placeOfSupply?: string;
+  roomPricePerNight?: number;
+  nights?: number;
+  guestName?: string;
+  guestPhone?: string;
+  guestAddress?: string;
+  guestGstin?: string;
 }
 
 export interface RoomTypeFreeTonight {

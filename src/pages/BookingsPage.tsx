@@ -599,7 +599,7 @@ export function BookingsPage() {
                                 className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                               >
                                 <ReceiptText className="h-3.5 w-3.5" />
-                                Bill
+                                Edit Bill
                               </Link>
                             )}
                             {isAdmin &&

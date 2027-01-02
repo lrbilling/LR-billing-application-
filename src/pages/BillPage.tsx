@@ -21,6 +21,8 @@ import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { ErrorBanner } from '../components/ui/ErrorBanner';
+import { PhoneInput } from '../components/ui/PhoneInput';
+import { getPhoneValidationError, type CountryCode } from '../utils/validation';
 
 const TAX_PRESETS = [0, 5, 12, 18];
 
@@ -35,10 +37,18 @@ export function BillPage() {
   const [error, setError] = useState<string | null>(null);
 
   // Editable form state
+  const [guestName, setGuestName] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
+  const [phoneCountry, setPhoneCountry] = useState<CountryCode>('IN');
+  const [guestAddress, setGuestAddress] = useState('');
+  const [guestGstin, setGuestGstin] = useState('');
+  const [roomPriceInput, setRoomPriceInput] = useState('0');
+  const [nightsInput, setNightsInput] = useState('1');
   const [extraCharges, setExtraCharges] = useState<ExtraCharge[]>([]);
   const [discountInput, setDiscountInput] = useState('0');
   const [taxRateInput, setTaxRateInput] = useState('5');
   const [placeOfSupply, setPlaceOfSupply] = useState('Tamil Nadu');
+  const [formError, setFormError] = useState<string | null>(null);
 
   // New extra charge draft row
   const [newDesc, setNewDesc] = useState('');
@@ -64,10 +74,17 @@ export function BillPage() {
       ]);
       setBill(billData);
       setSettings(settingsData);
+      setGuestName(billData.guestName);
+      setGuestPhone(billData.guestPhone);
+      setGuestAddress(billData.guestAddress ?? '');
+      setGuestGstin(billData.guestGstin ?? '');
+      setRoomPriceInput(String(billData.roomPricePerNight));
+      setNightsInput(String(billData.nights));
       setExtraCharges(billData.extraCharges);
       setDiscountInput(String(billData.discount));
       setTaxRateInput(String(billData.taxRate));
       setPlaceOfSupply(billData.placeOfSupply || settingsData.placeOfSupply);
+      setFormError(null);
       setIsDirty(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load bill.');
@@ -81,19 +98,21 @@ export function BillPage() {
   }, [loadBill]);
 
   const isNc = bill?.bookingType === 'non_bill' || bill?.bookingType === 'non_chargeable';
+  const parsedNights = Math.max(1, Math.min(365, Math.floor(Number(nightsInput) || 1)));
+  const parsedRoomPrice = isNc ? 0 : Math.max(0, Number(roomPriceInput) || 0);
   const parsedDiscount = Math.max(0, Number(discountInput) || 0);
   const parsedTaxRate = isNc ? 0 : Math.max(0, Math.min(100, Number(taxRateInput) || 0));
 
   const liveTotals = useMemo(() => {
     if (!bill) return null;
     return computeBillAmounts({
-      nights: bill.nights,
-      roomPricePerNight: bill.roomPricePerNight,
+      nights: parsedNights,
+      roomPricePerNight: parsedRoomPrice,
       extraCharges,
       discount: parsedDiscount,
       taxRate: parsedTaxRate,
     });
-  }, [bill, extraCharges, parsedDiscount, parsedTaxRate]);
+  }, [bill, parsedNights, parsedRoomPrice, extraCharges, parsedDiscount, parsedTaxRate]);
 
   // Live Bill object fed directly into the exact L. R RESIDENCY TaxInvoice template
   // Full payment is required at check-out — no balance carried on bills.
@@ -102,6 +121,12 @@ export function BillPage() {
     return {
       ...bill,
       ...liveTotals,
+      guestName: guestName.trim() || bill.guestName,
+      guestPhone: guestPhone.trim() || bill.guestPhone,
+      guestAddress: guestAddress.trim() || undefined,
+      guestGstin: guestGstin.trim().toUpperCase() || undefined,
+      nights: parsedNights,
+      roomPricePerNight: parsedRoomPrice,
       extraCharges,
       placeOfSupply: placeOfSupply.trim() || settings?.placeOfSupply || 'Tamil Nadu',
       amountReceived: liveTotals.totalAmount,
@@ -110,7 +135,19 @@ export function BillPage() {
       currentBalance: 0,
       paymentStatus: 'paid',
     };
-  }, [bill, liveTotals, extraCharges, placeOfSupply, settings]);
+  }, [
+    bill,
+    liveTotals,
+    guestName,
+    guestPhone,
+    guestAddress,
+    guestGstin,
+    parsedNights,
+    parsedRoomPrice,
+    extraCharges,
+    placeOfSupply,
+    settings,
+  ]);
 
   const handleAddCharge = () => {
     setChargeError(null);
@@ -142,6 +179,28 @@ export function BillPage() {
 
   const handleSave = async () => {
     if (!bill || !liveTotals) return;
+    setFormError(null);
+    const trimmedName = guestName.trim();
+    if (!trimmedName) {
+      setFormError('Guest name is required.');
+      return;
+    }
+    const phoneErr = getPhoneValidationError(guestPhone, phoneCountry);
+    if (phoneErr) {
+      setFormError(phoneErr);
+      return;
+    }
+    const rawNights = Number(nightsInput);
+    if (!Number.isFinite(rawNights) || rawNights < 1 || rawNights > 365) {
+      setFormError('Number of nights must be between 1 and 365.');
+      return;
+    }
+    const rawPrice = Number(roomPriceInput);
+    if (!isNc && (!Number.isFinite(rawPrice) || rawPrice < 0)) {
+      setFormError('Room price per night cannot be negative.');
+      return;
+    }
+
     setSaving(true);
     try {
       const updated = await api.updateBill(bill.bookingId, {
@@ -151,8 +210,20 @@ export function BillPage() {
         paymentStatus: 'paid',
         amountReceived: liveTotals.totalAmount,
         placeOfSupply,
+        roomPricePerNight: isNc ? 0 : roundMoney(rawPrice),
+        nights: Math.floor(rawNights),
+        guestName: trimmedName,
+        guestPhone: guestPhone.trim(),
+        guestAddress: guestAddress.trim(),
+        guestGstin: guestGstin.trim().toUpperCase(),
       });
       setBill(updated);
+      setGuestName(updated.guestName);
+      setGuestPhone(updated.guestPhone);
+      setGuestAddress(updated.guestAddress ?? '');
+      setGuestGstin(updated.guestGstin ?? '');
+      setRoomPriceInput(String(updated.roomPricePerNight));
+      setNightsInput(String(updated.nights));
       setExtraCharges(updated.extraCharges);
       setDiscountInput(String(updated.discount));
       setTaxRateInput(String(updated.taxRate));
@@ -307,6 +378,124 @@ export function BillPage() {
                 }}
                 className="block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
               />
+            </div>
+          </Card>
+
+          <Card className="space-y-3.5 p-5">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Edit Guest &amp; Room Rate</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Update invoice details anytime — even after check-out.
+              </p>
+            </div>
+
+            {formError && <ErrorBanner message={formError} />}
+
+            <div className="space-y-1.5">
+              <label htmlFor="bill-guest-name" className="block text-xs font-medium text-slate-700">
+                Guest Name
+              </label>
+              <input
+                id="bill-guest-name"
+                type="text"
+                value={guestName}
+                onChange={(e) => {
+                  setGuestName(e.target.value);
+                  setFormError(null);
+                  setIsDirty(true);
+                }}
+                className="block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+              />
+            </div>
+
+            <PhoneInput
+              id="bill-guest-phone"
+              label="Guest Phone"
+              value={guestPhone}
+              onChange={(val, country) => {
+                setGuestPhone(val);
+                setPhoneCountry(country);
+                setFormError(null);
+                setIsDirty(true);
+              }}
+              onCountryChange={setPhoneCountry}
+              required
+            />
+
+            <div className="space-y-1.5">
+              <label htmlFor="bill-guest-address" className="block text-xs font-medium text-slate-700">
+                Guest Address
+              </label>
+              <textarea
+                id="bill-guest-address"
+                rows={2}
+                value={guestAddress}
+                onChange={(e) => {
+                  setGuestAddress(e.target.value);
+                  setIsDirty(true);
+                }}
+                placeholder="Optional address"
+                className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="bill-guest-gstin" className="block text-xs font-medium text-slate-700">
+                Guest GSTIN
+              </label>
+              <input
+                id="bill-guest-gstin"
+                type="text"
+                value={guestGstin}
+                onChange={(e) => {
+                  setGuestGstin(e.target.value.toUpperCase());
+                  setIsDirty(true);
+                }}
+                placeholder="Optional GSTIN"
+                className="block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm uppercase tracking-wide text-slate-900 placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label htmlFor="bill-room-price" className="block text-xs font-medium text-slate-700">
+                  Rate / Night (₹)
+                </label>
+                <input
+                  id="bill-room-price"
+                  type="number"
+                  min="0"
+                  step="1"
+                  disabled={isNc}
+                  value={isNc ? '0' : roomPriceInput}
+                  onChange={(e) => {
+                    setRoomPriceInput(e.target.value);
+                    setFormError(null);
+                    setIsDirty(true);
+                  }}
+                  className="block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="bill-nights" className="block text-xs font-medium text-slate-700">
+                  Nights
+                </label>
+                <input
+                  id="bill-nights"
+                  type="number"
+                  min="1"
+                  max="365"
+                  step="1"
+                  value={nightsInput}
+                  onChange={(e) => {
+                    setNightsInput(e.target.value);
+                    setFormError(null);
+                    setIsDirty(true);
+                  }}
+                  className="block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums text-slate-900 focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none"
+                />
+              </div>
             </div>
           </Card>
 

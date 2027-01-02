@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.database import get_db
 from app.deps import get_current_user, require_admin
 from app.migrations import DEFAULT_BOOKING_SOURCES
-from app.models import AuditLog, Bill, BillExtraCharge, Booking, BookingRoom, Room, User
+from app.models import AuditLog, Bill, BillExtraCharge, Booking, BookingRoom, Guest, Room, User
 from app.schemas import (
     AnalyticsOut,
     AppSettingsSchema,
@@ -21,6 +21,7 @@ from app.schemas import (
     ExtraChargeSchema,
     RoomTypeFreeTonightOut,
     UpdateBillInput,
+    phone_digits_only,
 )
 from app.services.analytics import build_admin_analytics
 from app.services.audit import write_audit_log
@@ -191,6 +192,39 @@ def update_bill(
                 detail="Non-Billing stays are free and cannot accept payments.",
             )
 
+    # Update guest details if provided (even on checked-out bills)
+    booking = bill.booking
+    if payload.guest_phone is not None:
+        new_phone = payload.guest_phone.strip()
+        new_digits = phone_digits_only(new_phone)
+        existing_by_phone = (
+            db.execute(
+                select(Guest).where(
+                    Guest.phone_digits == new_digits,
+                    Guest.id != booking.guest_id,
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if existing_by_phone is not None:
+            booking.guest_id = existing_by_phone.id
+            booking.guest = existing_by_phone
+        elif booking.guest is not None:
+            booking.guest.phone = new_phone
+            booking.guest.phone_digits = new_digits
+    if payload.guest_name is not None and booking.guest is not None:
+        clean_name = payload.guest_name.strip()
+        if clean_name:
+            booking.guest.name = clean_name
+    if payload.guest_address is not None and booking.guest is not None:
+        booking.guest.address = payload.guest_address.strip() or None
+    if payload.guest_gstin is not None:
+        norm_gstin = payload.guest_gstin.strip().upper() or None
+        booking.guest_gstin = norm_gstin
+        if booking.guest is not None:
+            booking.guest.gstin = norm_gstin
+
     # Replace extra charges atomically
     bill.extra_charges.clear()
     db.flush()
@@ -207,18 +241,32 @@ def update_bill(
             )
         )
 
+    eff_nights = payload.nights if payload.nights is not None else bill.nights
+    eff_price_paise = (
+        0
+        if is_non_bill
+        else (
+            rupees_to_paise(payload.room_price_per_night)
+            if payload.room_price_per_night is not None
+            else bill.room_price_per_night_paise
+        )
+    )
     discount_paise = rupees_to_paise(payload.discount)
     tax_rate_bps = 0 if is_non_bill else tax_rate_to_bps(payload.tax_rate)
 
     amounts = compute_inclusive_bill_paise(
-        nights=bill.nights,
-        room_price_per_night_paise=bill.room_price_per_night_paise,
+        nights=eff_nights,
+        room_price_per_night_paise=eff_price_paise,
         extra_charges_paise=extra_paise_list,
         discount_paise=discount_paise,
         tax_rate_bps=tax_rate_bps,
     )
     for key, val in amounts.items():
         setattr(bill, key, val)
+    bill.nights = eff_nights
+    bill.room_price_per_night_paise = eff_price_paise
+    booking.agreed_total_paise = bill.total_paise
+    booking.updated_at = datetime.now(timezone.utc)
 
     if bill.booking.status == "checked_out":
         # Checked-out bills must always remain settled in full (no balance).
@@ -254,6 +302,8 @@ def update_bill(
         details={
             "invoiceNumber": bill.invoice_number,
             "bookingType": bill.booking.booking_type,
+            "nights": eff_nights,
+            "roomPricePerNight": str(paise_to_rupees(eff_price_paise)),
             "total": str(paise_to_rupees(bill.total_paise)),
             "received": str(paise_to_rupees(bill.amount_received_paise)),
             "balance": str(paise_to_rupees(bill.balance_paise)),

@@ -38,6 +38,7 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
   const [extraAmount, setExtraAmount] = useState('0');
   const [extendDate, setExtendDate] = useState(getTodayIST());
   const [extendTime, setExtendTime] = useState('11:00');
+  const [extendCustomRate, setExtendCustomRate] = useState('');
   const [extendReason, setExtendReason] = useState('');
   const [extensions, setExtensions] = useState<StayExtension[]>([]);
   const [extendAvail, setExtendAvail] = useState<ExtendAvailabilityResponse | null>(null);
@@ -61,6 +62,7 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
     setExtraAmount('0');
     setExtendDate(addDaysISO(booking.checkOutDate, 1));
     setExtendTime(booking.checkOutTime || '11:00');
+    setExtendCustomRate('');
     setExtendReason('');
     setExtensions([]);
     setExtendAvail(null);
@@ -261,25 +263,43 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
     });
   };
 
+  const parsedCustomRate = useMemo(() => {
+    const trimmed = extendCustomRate.trim();
+    if (!trimmed) return null;
+    const val = Number(trimmed);
+    return Number.isFinite(val) && val > 0 ? roundMoney(val) : null;
+  }, [extendCustomRate]);
+
   const extendPreviewBill = useMemo(() => {
     if (!booking || !bill || !extendDate) return null;
     const totalNights = Math.max(1, calculateNights(booking.checkInDate, extendDate));
     let extras = bill.extraCharges;
     let discount = bill.discount;
-    if (!isNonBill && isSwitchingRooms && extendAddedNights > 0 && selectedRoomObjects.length > 0) {
-      const newRate = selectedRoomObjects.reduce((s, r) => s + (r.pricePerNight ?? 0), 0);
-      const diff = newRate - bill.roomPricePerNight;
-      if (newRate > 0 && diff > 0) {
+    if (!isNonBill && extendAddedNights > 0) {
+      const targetRate =
+        parsedCustomRate !== null
+          ? parsedCustomRate
+          : isSwitchingRooms && selectedRoomObjects.length > 0
+            ? selectedRoomObjects.reduce((s, r) => s + (r.pricePerNight ?? 0), 0)
+            : bill.roomPricePerNight;
+      const diff = targetRate - bill.roomPricePerNight;
+      if (targetRate > 0 && diff > 0) {
+        const label =
+          parsedCustomRate !== null
+            ? isSwitchingRooms
+              ? `Custom extension rate (${booking.roomNumber} → ${selectedRoomNumbersLabel}, ${extendAddedNights}n)`
+              : `Custom extension rate (${extendAddedNights}n)`
+            : `Room change upgrade (${booking.roomNumber} → ${selectedRoomNumbersLabel}, ${extendAddedNights}n)`;
         extras = [
           ...bill.extraCharges,
           {
             id: 'preview-room-upgrade',
-            description: `Room change upgrade (${booking.roomNumber} → ${selectedRoomNumbersLabel}, ${extendAddedNights}n)`,
+            description: label,
             amount: roundMoney(diff * extendAddedNights),
             sac: '996311',
           },
         ];
-      } else if (newRate > 0 && diff < 0) {
+      } else if (targetRate > 0 && diff < 0) {
         discount = roundMoney(bill.discount + Math.abs(diff) * extendAddedNights);
       }
     }
@@ -299,6 +319,7 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
     extendAddedNights,
     selectedRoomObjects,
     selectedRoomNumbersLabel,
+    parsedCustomRate,
   ]);
 
   const advanceAlreadyPaid = Math.max(booking?.netAdvance ?? 0, bill?.amountReceived ?? 0);
@@ -338,6 +359,14 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
       return;
     }
 
+    if (!isNonBill && extendAddedNights > 0 && extendCustomRate.trim() !== '') {
+      const customVal = Number(extendCustomRate);
+      if (!Number.isFinite(customVal) || customVal <= 0) {
+        setError('Custom rate per night must be greater than ₹0.');
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       await api.extendBooking(booking.id, {
@@ -345,6 +374,10 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
         newCheckOutTime: extendTime,
         newRoomIds:
           extendAvail && extendAvail.extraNights > 0 ? selectedExtendRoomIds : undefined,
+        customRatePerNight:
+          !isNonBill && extendAddedNights > 0 && parsedCustomRate !== null
+            ? parsedCustomRate
+            : undefined,
         reason: extendReason.trim() || undefined,
       });
       const movedNote =
@@ -857,6 +890,44 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                 )}
               </div>
             ) : null}
+
+            {!isNonBill && extendAddedNights > 0 && bill && (() => {
+              const defaultExtRate =
+                isSwitchingRooms && selectedRoomObjects.length > 0
+                  ? selectedRoomObjects.reduce((s, r) => s + (r.pricePerNight ?? 0), 0)
+                  : bill.roomPricePerNight;
+              return (
+                <div className="space-y-1">
+                  <Input
+                    label="Custom Rate / Night for extended nights (₹, optional)"
+                    type="number"
+                    min="1"
+                    step="1"
+                    placeholder={`Leave blank to use ${formatINR(defaultExtRate, false)}/night`}
+                    value={extendCustomRate}
+                    onChange={(e) => {
+                      setExtendCustomRate(e.target.value);
+                      setError(null);
+                    }}
+                    className="tabular-nums"
+                  />
+                  <p className="text-[11px] text-slate-500">
+                    Applies only to the {extendAddedNights}{' '}
+                    {extendAddedNights === 1 ? 'extended night' : 'extended nights'} (GST-inclusive).
+                    {parsedCustomRate !== null && (
+                      <>
+                        {' '}
+                        {parsedCustomRate > bill.roomPricePerNight
+                          ? `Adds ${formatINR((parsedCustomRate - bill.roomPricePerNight) * extendAddedNights, true)} as an extension rate charge.`
+                          : parsedCustomRate < bill.roomPricePerNight
+                            ? `Applies ${formatINR((bill.roomPricePerNight - parsedCustomRate) * extendAddedNights, true)} as a discount.`
+                            : 'Matches current nightly rate.'}
+                      </>
+                    )}
+                  </p>
+                </div>
+              );
+            })()}
 
             <Input
               label="Reason (optional)"
