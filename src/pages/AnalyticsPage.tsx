@@ -169,13 +169,14 @@ export function AnalyticsPage() {
       </div>
 
       {/* Filters & Category Tabs */}
-      <Card className="p-4">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="flex flex-wrap items-end gap-2.5">
-            <div className="w-40">
+      <Card className="space-y-3 p-4">
+        {/* Row 1: Date range + quick presets in a single row */}
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-nowrap items-end gap-2.5 overflow-x-auto pb-0.5">
+            <div className="w-36 shrink-0 sm:w-40">
               <DateInput label="From" value={startDate} onChange={setStartDate} />
             </div>
-            <div className="w-40">
+            <div className="w-36 shrink-0 sm:w-40">
               <DateInput
                 label="To"
                 value={endDate}
@@ -183,42 +184,45 @@ export function AnalyticsPage() {
                 onChange={setEndDate}
               />
             </div>
-            {([
-              { label: '30D', days: 30 },
-              { label: '3M', days: 90 },
-              { label: '6M', days: 180 },
-              { label: '1Y', days: 365 },
-            ] as const).map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => {
-                  setStartDate(addDaysISO(todayISO, -preset.days));
-                  setEndDate(todayISO);
-                }}
-                className="mb-0.5 min-h-9 cursor-pointer rounded-lg bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200"
-              >
-                {preset.label}
-              </button>
-            ))}
+            <div className="flex shrink-0 items-center gap-1.5 pb-0.5">
+              {([
+                { label: '30D', days: 30 },
+                { label: '3M', days: 90 },
+                { label: '6M', days: 180 },
+                { label: '1Y', days: 365 },
+              ] as const).map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setStartDate(addDaysISO(todayISO, -preset.days));
+                    setEndDate(todayISO);
+                  }}
+                  className="min-h-9 shrink-0 cursor-pointer whitespace-nowrap rounded-lg bg-slate-100 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
           </div>
+        </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {ANALYTICS_CATEGORIES.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setCategory(tab.id)}
-                className={`min-h-8 cursor-pointer rounded-lg px-3 text-xs font-semibold transition ${
-                  category === tab.id
-                    ? 'bg-teal-700 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+        {/* Row 2: Category tabs in a single row */}
+        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-slate-100 pt-3">
+          {ANALYTICS_CATEGORIES.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setCategory(tab.id)}
+              className={`min-h-8 shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition ${
+                category === tab.id
+                  ? 'bg-teal-700 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </Card>
 
