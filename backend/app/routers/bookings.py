@@ -896,6 +896,24 @@ def create_booking(
     else:
         total_nightly_paise = sum(r.price_per_night_paise for r in rooms)
 
+    adv_paise = (
+        rupees_to_paise(payload.advance_amount)
+        if (payload.advance_amount is not None and payload.advance_amount > 0)
+        else 0
+    )
+    if is_nb and adv_paise > 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Non-Billing stays are free and cannot accept advance payments.",
+        )
+    expected_nights = max(1, (payload.check_out_date - payload.check_in_date).days)
+    expected_total_paise = expected_nights * total_nightly_paise
+    if adv_paise > expected_total_paise:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Advance amount cannot exceed the total bill amount.",
+        )
+
     booking = Booking(
         id=f"bk-{uuid.uuid4().hex[:10]}",
         booking_code=_next_booking_code(db),
@@ -935,6 +953,27 @@ def create_booking(
         booking.price_per_night_paise = rupees_to_paise(payload.price_per_night_override)
 
     bill = create_bill_for_booking(db, booking)
+    if adv_paise > 0:
+        db.add(
+            BookingPayment(
+                id=f"pay-{uuid.uuid4().hex[:10]}",
+                booking_id=booking.id,
+                entry_type="advance",
+                amount_paise=adv_paise,
+                payment_date=payload.advance_date or today,
+                payment_mode=payload.advance_mode or "cash",
+                notes="Initial advance at walk-in check-in",
+                recorded_by_id=current_user.id,
+                created_at=now,
+            )
+        )
+        bill.amount_received_paise = adv_paise
+        bill.balance_paise = max(0, bill.total_paise - adv_paise)
+        bill.payment_status = "paid" if bill.balance_paise == 0 and bill.total_paise > 0 else "unpaid"
+        bill.paid_at = (payload.advance_date or today) if bill.payment_status == "paid" else None
+        db.flush()
+        sync_booking_track_record(db, booking)
+
     booking.agreed_total_paise = bill.total_paise
     write_audit_log(
         db,
@@ -956,6 +995,8 @@ def create_booking(
             "checkIn": f"{payload.check_in_date.isoformat()} {payload.check_in_time}",
             "checkOut": f"{payload.check_out_date.isoformat()} {payload.check_out_time}",
             "idChecked": payload.id_checked,
+            "advanceAmount": str(paise_to_rupees(adv_paise)) if adv_paise > 0 else "0",
+            "advanceMode": (payload.advance_mode or "cash") if adv_paise > 0 else None,
         },
     )
     db.commit()

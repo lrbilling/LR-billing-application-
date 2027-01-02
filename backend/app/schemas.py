@@ -270,6 +270,9 @@ class CreateBookingInput(CamelModel):
     non_chargeable_reason: Optional[str] = Field(default=None, max_length=500)
     price_per_night_override: Optional[Decimal] = Field(default=None, gt=0)
     price_per_night_by_type: Optional[dict[str, Decimal]] = None
+    advance_amount: Optional[Decimal] = Field(default=None, ge=0)
+    advance_date: Optional[date] = None
+    advance_mode: Optional[PaymentMode] = "cash"
     notes: Optional[str] = Field(default=None, max_length=500)
 
     @field_validator("guest_name")

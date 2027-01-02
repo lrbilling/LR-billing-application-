@@ -15,12 +15,14 @@ import { useToast } from '../../context/ToastContext';
 import {
   DEFAULT_BOOKING_SOURCES,
   FLOOR_ORDER,
+  PAYMENT_MODE_LABELS,
   type Booking,
   type BookingType,
   type Gender,
   type Guest,
   type IdAutofillFieldSource,
   type IdAutofillSource,
+  type PaymentMode,
   type Room,
   type WalkInRoomTypeMeta,
   type WalkInRoomTypeTotals,
@@ -104,6 +106,9 @@ export function WalkInModal({
   const [bookingType, setBookingType] = useState<BookingType>('billing');
   const [nonChargeableReason, setNonChargeableReason] = useState('');
   const [idChecked, setIdChecked] = useState(false);
+  const [advanceAmount, setAdvanceAmount] = useState('');
+  const [advanceDate, setAdvanceDate] = useState(today);
+  const [advanceMode, setAdvanceMode] = useState<PaymentMode>('cash');
   const [notes, setNotes] = useState('');
 
   const [checkInDate, setCheckInDate] = useState(today);
@@ -189,6 +194,9 @@ export function WalkInModal({
       setBookingType('billing');
       setNonChargeableReason('');
       setIdChecked(Boolean(checkInReservation.idChecked));
+      setAdvanceAmount('');
+      setAdvanceDate(today);
+      setAdvanceMode('cash');
       setNotes(checkInReservation.notes || '');
       const ci = checkInReservation.checkInDate;
       const co = checkInReservation.checkOutDate;
@@ -216,6 +224,9 @@ export function WalkInModal({
       setBookingType('billing');
       setNonChargeableReason('');
       setIdChecked(false);
+      setAdvanceAmount('');
+      setAdvanceDate(today);
+      setAdvanceMode('cash');
       setNotes('');
       setCheckInDate(ci);
       setCheckInTime(getNowTimeIST());
@@ -460,7 +471,10 @@ export function WalkInModal({
     discount: 0,
     taxRate: isNc ? 0 : defaultTaxRate,
   });
-  const advanceCredit = checkInReservation?.netAdvance ?? 0;
+  const parsedWalkInAdvance = !isCheckIn && !isNc
+    ? Math.max(0, Number(advanceAmount === '' ? '0' : advanceAmount) || 0)
+    : 0;
+  const advanceCredit = isCheckIn ? (checkInReservation?.netAdvance ?? 0) : parsedWalkInAdvance;
   const balanceAfterAdvance = Math.max(0, preview.totalAmount - advanceCredit);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -499,6 +513,17 @@ export function WalkInModal({
     if (!idChecked) {
       setError('Please check the guest ID and tick "ID checked at front desk" before confirming.');
       return;
+    }
+    if (!isCheckIn && !isNc && advanceAmount.trim() !== '') {
+      const advVal = Number(advanceAmount);
+      if (!Number.isFinite(advVal) || advVal < 0) {
+        setError('Advance amount cannot be negative.');
+        return;
+      }
+      if (advVal > preview.totalAmount) {
+        setError('Advance amount cannot exceed the total bill amount.');
+        return;
+      }
     }
 
     setSaving(true);
@@ -558,10 +583,18 @@ export function WalkInModal({
           pricePerNightOverride: parsedOverride,
           pricePerNightByType:
             Object.keys(pricePerNightByType).length > 0 ? pricePerNightByType : undefined,
+          advanceAmount:
+            !isNc && parsedWalkInAdvance > 0 ? parsedWalkInAdvance : undefined,
+          advanceDate: !isNc && parsedWalkInAdvance > 0 ? advanceDate : undefined,
+          advanceMode: !isNc && parsedWalkInAdvance > 0 ? advanceMode : undefined,
           notes: notes.trim() || undefined,
         });
         showToast(
-          `Walk-in ${res.booking.bookingCode} saved (Bill ${res.bill.invoiceNumber}).`,
+          `Walk-in ${res.booking.bookingCode} saved (Bill ${res.bill.invoiceNumber})${
+            !isNc && parsedWalkInAdvance > 0
+              ? ` — ${formatINR(parsedWalkInAdvance)} advance recorded.`
+              : '.'
+          }`,
           'success',
         );
         clearPhotos();
@@ -1126,6 +1159,45 @@ export function WalkInModal({
                   </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {/* Optional Advance Received (Walk-in billing stays only) */}
+        {!isCheckIn && !isNc && (
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <p className="text-xs font-semibold text-slate-700">
+              Optional Advance Received (at Check-in)
+            </p>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <Input
+                label="Amount (₹)"
+                type="number"
+                min="0"
+                step="1"
+                placeholder="0"
+                value={advanceAmount}
+                onChange={(e) => setAdvanceAmount(e.target.value)}
+                className="bg-white tabular-nums"
+              />
+              <DateInput label="Date" value={advanceDate} onChange={setAdvanceDate} />
+              <div className="space-y-1.5">
+                <label htmlFor="walkin-adv-mode" className="block text-sm font-medium text-slate-700">
+                  Mode
+                </label>
+                <select
+                  id="walkin-adv-mode"
+                  value={advanceMode}
+                  onChange={(e) => setAdvanceMode(e.target.value as PaymentMode)}
+                  className="block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm focus:border-teal-600 focus:outline-none"
+                >
+                  {(['cash', 'upi', 'card', 'bank_transfer', 'other'] as PaymentMode[]).map((m) => (
+                    <option key={m} value={m}>
+                      {PAYMENT_MODE_LABELS[m]}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
         )}

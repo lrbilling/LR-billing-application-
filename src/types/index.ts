@@ -369,6 +369,9 @@ export interface CreateBookingInput {
   nonChargeableReason?: string;
   pricePerNightOverride?: number;
   pricePerNightByType?: Record<string, number>;
+  advanceAmount?: number;
+  advanceDate?: string;
+  advanceMode?: PaymentMode;
   notes?: string;
 }
 
