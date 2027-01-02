@@ -43,7 +43,14 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorBanner } from '../components/ui/ErrorBanner';
 import { Modal } from '../components/ui/Modal';
 
-function statusBadge(status: BookingStatus) {
+function isEnquiryBooking(b: Booking): boolean {
+  return b.status === 'reserved' && b.bookingMode === 'reservation' && b.netAdvance <= 0;
+}
+
+function statusBadge(status: BookingStatus, isEnquiry = false) {
+  if (isEnquiry) {
+    return <Badge tone="teal">Enquiry</Badge>;
+  }
   switch (status) {
     case 'reserved':
       return <Badge tone="amber">Reserved</Badge>;
@@ -71,7 +78,7 @@ export function BookingsPage() {
 
   const todayIST = getTodayIST();
   const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
-  const [statusFilter, setStatusFilter] = useState<'all' | BookingStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'enquiry' | BookingStatus>('all');
   const [fromDate, setFromDate] = useState(() => searchParams.get('from') ?? searchParams.get('date') ?? '');
   const [toDate, setToDate] = useState(() => searchParams.get('to') ?? searchParams.get('date') ?? '');
   const [windowDays, setWindowDays] = useState<number | null>(15);
@@ -154,7 +161,7 @@ export function BookingsPage() {
   );
 
   const matchesDateForTab = useCallback(
-    (b: Booking, tab: 'all' | BookingStatus) => {
+    (b: Booking, tab: 'all' | 'enquiry' | BookingStatus) => {
       if (hasCustomRange) {
         if (tab === 'checked_in') {
           if (fromDate && b.checkInDate < fromDate) return false;
@@ -177,7 +184,13 @@ export function BookingsPage() {
   const hiddenOlderCount = useMemo(() => {
     if (hasCustomRange || search.trim() || cutoffDate === null) return 0;
     return bookings.filter((b) => {
-      if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+      if (statusFilter === 'enquiry') {
+        if (!isEnquiryBooking(b)) return false;
+      } else if (statusFilter === 'reserved') {
+        if (b.status !== 'reserved' || isEnquiryBooking(b)) return false;
+      } else if (statusFilter !== 'all' && b.status !== statusFilter) {
+        return false;
+      }
       if (b.status === 'reserved' || b.status === 'checked_in') return false;
       return b.checkInDate < cutoffDate && b.checkOutDate < cutoffDate;
     }).length;
@@ -186,7 +199,10 @@ export function BookingsPage() {
   const counts = useMemo(
     () => ({
       all: bookings.filter((b) => matchesDateForTab(b, 'all')).length,
-      reserved: bookings.filter((b) => b.status === 'reserved' && matchesDateForTab(b, 'reserved')).length,
+      enquiry: bookings.filter((b) => isEnquiryBooking(b) && matchesDateForTab(b, 'enquiry')).length,
+      reserved: bookings.filter(
+        (b) => b.status === 'reserved' && !isEnquiryBooking(b) && matchesDateForTab(b, 'reserved'),
+      ).length,
       checked_in: bookings.filter((b) => b.status === 'checked_in' && matchesDateForTab(b, 'checked_in')).length,
       checked_out: bookings.filter((b) => b.status === 'checked_out' && matchesDateForTab(b, 'checked_out')).length,
       no_show: bookings.filter((b) => b.status === 'no_show' && matchesDateForTab(b, 'no_show')).length,
@@ -198,7 +214,13 @@ export function BookingsPage() {
   const filteredBookings = useMemo(() => {
     const q = search.trim().toLowerCase();
     return bookings.filter((b) => {
-      if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+      if (statusFilter === 'enquiry') {
+        if (!isEnquiryBooking(b)) return false;
+      } else if (statusFilter === 'reserved') {
+        if (b.status !== 'reserved' || isEnquiryBooking(b)) return false;
+      } else if (statusFilter !== 'all' && b.status !== statusFilter) {
+        return false;
+      }
       if (!matchesDateForTab(b, statusFilter)) return false;
       if (!q) return true;
       const billNo = b.billNumber || billsByBookingId[b.id]?.invoiceNumber || '';
@@ -445,6 +467,7 @@ export function BookingsPage() {
           <div className="flex flex-wrap items-center gap-1.5">
             {([
               { key: 'all', label: `All (${counts.all})` },
+              { key: 'enquiry', label: `Enquiry (${counts.enquiry})` },
               { key: 'reserved', label: `Reserved (${counts.reserved})` },
               { key: 'checked_in', label: `Checked-in (${counts.checked_in})` },
               { key: 'checked_out', label: `Checked-out (${counts.checked_out})` },
@@ -546,7 +569,7 @@ export function BookingsPage() {
                           </div>
                         </td>
 
-                        <td className="px-4 py-3.5">{statusBadge(bk.status)}</td>
+                        <td className="px-4 py-3.5">{statusBadge(bk.status, isEnquiryBooking(bk))}</td>
 
                         <td className="px-4 py-3.5 text-right text-xs tabular-nums">
                           {bill && bk.status === 'checked_out' ? (
@@ -975,7 +998,7 @@ export function BookingsPage() {
           return (
             <div className="space-y-4 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                {statusBadge(detailTarget.status)}
+                {statusBadge(detailTarget.status, isEnquiryBooking(detailTarget))}
                 <Badge tone={isRes ? 'blue' : 'teal'}>
                   {isRes ? 'Reservation' : 'Walk-in'}
                 </Badge>

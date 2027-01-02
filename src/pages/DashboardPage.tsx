@@ -31,8 +31,15 @@ import { Button } from '../components/ui/Button';
 import { ErrorBanner } from '../components/ui/ErrorBanner';
 import { EmptyState } from '../components/ui/EmptyState';
 
-function bookingStatusBadge(status: Booking['status']) {
-  switch (status) {
+function bookingStatusBadge(booking: Booking) {
+  if (
+    booking.status === 'reserved' &&
+    booking.bookingMode === 'reservation' &&
+    booking.netAdvance <= 0
+  ) {
+    return <Badge tone="teal">Enquiry</Badge>;
+  }
+  switch (booking.status) {
     case 'checked_in':
       return <Badge tone="blue">Checked In</Badge>;
     case 'checked_out':
@@ -306,7 +313,7 @@ export function DashboardPage() {
                                 {booking.guestName}
                               </span>
                               <Badge tone="slate">Room {booking.roomNumber}</Badge>
-                              {bookingStatusBadge(booking.status)}
+                              {bookingStatusBadge(booking)}
                             </div>
                             <p className="text-xs text-slate-500 tabular-nums">
                               {booking.guestPhone} · {nights} {nights === 1 ? 'night' : 'nights'} (until{' '}
@@ -374,7 +381,7 @@ export function DashboardPage() {
                                 {booking.guestName}
                               </span>
                               <Badge tone="slate">Room {booking.roomNumber}</Badge>
-                              {bookingStatusBadge(booking.status)}
+                              {bookingStatusBadge(booking)}
                             </div>
                             <p className="text-xs text-slate-500 tabular-nums">
                               {booking.guestPhone} · {nights} {nights === 1 ? 'night' : 'nights'} (from{' '}

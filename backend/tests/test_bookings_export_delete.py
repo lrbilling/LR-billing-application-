@@ -93,6 +93,22 @@ def test_bookings_export_excel_filters_and_sheets(client: TestClient) -> None:
     assert summary["Total Bookings"] == 1
     assert summary["Checked-in"] == 1
 
+    # Export with status=enquiry matches unpaid reservation only
+    enq_res = client.get("/api/bookings/export?status=enquiry")
+    assert enq_res.status_code == 200, enq_res.text
+    enq_wb = load_workbook(BytesIO(enq_res.content))
+    enq_ws = enq_wb["Bookings"]
+    assert enq_ws.max_row == 3  # header + Export Bob + TOTAL
+    enq_headers = [enq_ws.cell(row=1, column=c).value for c in range(1, enq_ws.max_column + 1)]
+    assert enq_ws.cell(row=2, column=enq_headers.index("Guest Name") + 1).value == "Export Bob"
+    assert enq_ws.cell(row=2, column=enq_headers.index("Status") + 1).value == "Enquiry"
+    enq_summary = {
+        enq_wb["Summary"].cell(row=r, column=1).value: enq_wb["Summary"].cell(row=r, column=2).value
+        for r in range(2, enq_wb["Summary"].max_row + 1)
+    }
+    assert enq_summary["Enquiry"] == 1
+    assert enq_summary["Reserved"] == 0
+
 
 def test_delete_booking_only_cancelled_or_no_show_and_admin_only(
     client: TestClient,

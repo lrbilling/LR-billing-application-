@@ -479,6 +479,7 @@ _GENDER_LABELS = {
     "not_specified": "Not specified",
 }
 _STATUS_LABELS = {
+    "enquiry": "Enquiry",
     "reserved": "Reserved",
     "checked_in": "Checked-in",
     "checked_out": "Checked-out",
@@ -521,8 +522,18 @@ def export_bookings_excel(
 
     export_rows: list[dict[str, object]] = []
     for bk in bookings:
-        if clean_status and bk.status != clean_status:
-            continue
+        is_res = bk.booking_mode == "reservation"
+        net_adv_paise = booking_net_advance_paise(bk)
+        is_enquiry = is_res and bk.status == "reserved" and net_adv_paise <= 0
+        display_status_key = "enquiry" if is_enquiry else bk.status
+
+        if clean_status:
+            if clean_status == "enquiry" and not is_enquiry:
+                continue
+            if clean_status == "reserved" and (bk.status != "reserved" or is_enquiry):
+                continue
+            if clean_status not in ("enquiry", "reserved") and bk.status != clean_status:
+                continue
 
         if from_date or to_date:
             if clean_status == "checked_in":
@@ -564,11 +575,9 @@ def export_bookings_excel(
         else:
             rooms_display = room_label
 
-        is_res = bk.booking_mode == "reservation"
         is_nb = is_non_bill_type(bk.booking_type)
         adv_paise = booking_total_advance_paise(bk)
         ref_paise = booking_total_refund_paise(bk)
-        net_adv_paise = booking_net_advance_paise(bk)
 
         if bill and bk.status == "checked_out":
             total_dec = paise_to_rupees(bill.total_paise)
@@ -623,8 +632,8 @@ def export_bookings_excel(
                 "check_out_date": bk.check_out_date,
                 "check_out_time": bk.check_out_time or "",
                 "nights": max(1, (bk.check_out_date - bk.check_in_date).days),
-                "status_key": bk.status,
-                "status_label": _STATUS_LABELS.get(bk.status, bk.status),
+                "status_key": display_status_key,
+                "status_label": _STATUS_LABELS.get(display_status_key, bk.status),
                 "total_amount": total_dec,
                 "advance_total": paise_to_rupees(adv_paise),
                 "refund_total": paise_to_rupees(ref_paise),
