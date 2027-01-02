@@ -161,8 +161,16 @@ def serialize_bill(db: Session, bill: Bill) -> BillOut:
         net_advance=paise_to_rupees(booking_net_advance_paise(booking)),
         check_in_date=booking.check_in_date,
         check_in_time=booking.check_in_time,
-        check_out_date=booking.check_out_date,
-        check_out_time=booking.check_out_time,
+        check_out_date=(
+            booking.actual_check_out_date
+            if (booking.status == "checked_out" and booking.actual_check_out_date is not None)
+            else booking.check_out_date
+        ),
+        check_out_time=(
+            (booking.actual_check_out_time or booking.check_out_time)
+            if (booking.status == "checked_out" and booking.actual_check_out_date is not None)
+            else booking.check_out_time
+        ),
         nights=bill.nights,
         room_price_per_night=paise_to_rupees(bill.room_price_per_night_paise),
         room_subtotal=paise_to_rupees(bill.room_subtotal_paise),

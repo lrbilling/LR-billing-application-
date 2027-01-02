@@ -252,17 +252,34 @@ def test_early_checkout_11am_cutoff_rule(client, db_session):
     assert round(float(bill_after["taxableAmount"]) + float(bill_after["taxAmount"]), 2) == 6000.0
 
     # 4. Same-day early check-out at 15:00 -> minimum 1 day (₹2,000)
+    # Must preserve bookings.check_out_date > check_in_date for PostgreSQL ck_bookings_dates_valid!
     b_same = _book_5day("1004", "9840001004")
+    # Reject actual check-out before check-in date (400)
     assert (
         client.post(
             f"/api/bookings/{b_same}/check-out",
-            json={"actualCheckOutDate": today.isoformat(), "actualCheckOutTime": "15:00", "extraAmount": 0},
+            json={
+                "actualCheckOutDate": (today - timedelta(days=1)).isoformat(),
+                "actualCheckOutTime": "10:00",
+                "extraAmount": 0,
+            },
         ).status_code
-        == 200
+        == 400
     )
+    same_resp = client.post(
+        f"/api/bookings/{b_same}/check-out",
+        json={"actualCheckOutDate": today.isoformat(), "actualCheckOutTime": "15:00", "extraAmount": 0},
+    )
+    assert same_resp.status_code == 200, same_resp.text
+    same_bk = same_resp.json()
+    assert same_bk["checkOutDate"] > same_bk["checkInDate"]
+    assert same_bk["actualCheckOutDate"] == today.isoformat()
+    assert same_bk["actualCheckOutTime"] == "15:00"
     bill_same = client.get(f"/api/bookings/{b_same}/bill").json()
     assert bill_same["nights"] == 1
     assert bill_same["totalAmount"] == "2000.00"
+    assert bill_same["checkOutDate"] == today.isoformat()
+    assert bill_same["checkOutTime"] == "15:00"
 
     # 5. Day 5 (today+4) at 13:00 -> capped at scheduled 5 days (₹10,000)
     b_cap = _book_5day("1001", "9840001005")

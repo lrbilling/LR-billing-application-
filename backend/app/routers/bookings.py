@@ -631,7 +631,7 @@ def export_bookings_excel(
                 "check_in_time": bk.check_in_time or "",
                 "check_out_date": bk.check_out_date,
                 "check_out_time": bk.check_out_time or "",
-                "nights": max(1, (bk.check_out_date - bk.check_in_date).days),
+                "nights": bill.nights if bill else max(1, (bk.check_out_date - bk.check_in_date).days),
                 "status_key": display_status_key,
                 "status_label": _STATUS_LABELS.get(display_status_key, bk.status),
                 "total_amount": total_dec,
@@ -1628,6 +1628,11 @@ def check_out_booking(
         if (payload and payload.actual_check_out_time)
         else ist_now.strftime("%H:%M")
     )
+    if actual_date < booking.check_in_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Actual check-out date cannot be before the check-in date.",
+        )
     extra_paise = (
         rupees_to_paise(payload.extra_amount)
         if (payload and payload.extra_amount is not None)
@@ -1693,7 +1698,9 @@ def check_out_booking(
     bill.updated_at = datetime.now(timezone.utc)
     booking.agreed_total_paise = bill.total_paise
 
-    if is_early_checkout:
+    # Preserve PostgreSQL CHECK (check_out_date > check_in_date) on same-day check-outs;
+    # actual check-out date/time is always stored in actual_check_out_date/time and shown on the bill.
+    if is_early_checkout and actual_date > booking.check_in_date:
         booking.check_out_date = actual_date
         booking.check_out_time = actual_time
     booking.actual_check_out_date = actual_date
