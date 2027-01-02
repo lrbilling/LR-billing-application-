@@ -178,3 +178,115 @@ def test_checkin_times_3day_stay_and_late_checkout_charge(client, db_session):
     # Checked-out guests must NOT remain in Dashboard Today's Check-ins
     dash = client.get("/api/dashboard").json()
     assert dash["todayCheckIns"] == []
+
+
+def test_early_checkout_11am_cutoff_rule(client, db_session):
+    """5-day stay: Day 3 <=11:00 -> 2 days; Day 3 >11:00 -> 3 days; same-day -> min 1 day."""
+    seed_real_rooms(db_session)
+    today = today_ist()
+    d2 = today + timedelta(days=2)
+    d4 = today + timedelta(days=4)
+    d5 = today + timedelta(days=5)
+    rooms = {r["number"]: r for r in client.get("/api/rooms").json()}
+
+    def _book_5day(room_num: str, phone: str, btype: str = "billing") -> str:
+        resp = client.post(
+            "/api/bookings",
+            json={
+                "guestName": f"Early {room_num}",
+                "guestPhone": phone,
+                "roomIds": [rooms[room_num]["id"]],
+                "checkInDate": today.isoformat(),
+                "checkOutDate": d5.isoformat(),
+                "bookingType": btype,
+                "idChecked": True,
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        return resp.json()["booking"]["id"]
+
+    # 1. Day 3 at 10:30 (before 11:00 AM) -> 2 days (₹4,000)
+    b_before = _book_5day("1001", "9840001001")
+    r_before = client.post(
+        f"/api/bookings/{b_before}/check-out",
+        json={"actualCheckOutDate": d2.isoformat(), "actualCheckOutTime": "10:30", "extraAmount": 0},
+    )
+    assert r_before.status_code == 200, r_before.text
+    bill_before = client.get(f"/api/bookings/{b_before}/bill").json()
+    assert bill_before["nights"] == 2
+    assert bill_before["totalAmount"] == "4000.00"
+    assert bill_before["amountReceived"] == "4000.00"
+    assert bill_before["balance"] == "0.00"
+    assert bill_before["paymentStatus"] == "paid"
+    assert bill_before["checkOutDate"] == d2.isoformat()
+    assert bill_before["checkOutTime"] == "10:30"
+    assert round(float(bill_before["taxableAmount"]) + float(bill_before["taxAmount"]), 2) == 4000.0
+
+    # 2. Day 3 at exactly 11:00 AM -> 2 days (₹4,000)
+    b_exact = _book_5day("1002", "9840001002")
+    assert (
+        client.post(
+            f"/api/bookings/{b_exact}/check-out",
+            json={"actualCheckOutDate": d2.isoformat(), "actualCheckOutTime": "11:00", "extraAmount": 0},
+        ).status_code
+        == 200
+    )
+    bill_exact = client.get(f"/api/bookings/{b_exact}/bill").json()
+    assert bill_exact["nights"] == 2
+    assert bill_exact["totalAmount"] == "4000.00"
+
+    # 3. Day 3 at 11:30 (after 11:00 AM) -> 3 days (₹6,000)
+    b_after = _book_5day("1003", "9840001003")
+    assert (
+        client.post(
+            f"/api/bookings/{b_after}/check-out",
+            json={"actualCheckOutDate": d2.isoformat(), "actualCheckOutTime": "11:30", "extraAmount": 0},
+        ).status_code
+        == 200
+    )
+    bill_after = client.get(f"/api/bookings/{b_after}/bill").json()
+    assert bill_after["nights"] == 3
+    assert bill_after["totalAmount"] == "6000.00"
+    assert bill_after["checkOutDate"] == d2.isoformat()
+    assert bill_after["checkOutTime"] == "11:30"
+    assert round(float(bill_after["taxableAmount"]) + float(bill_after["taxAmount"]), 2) == 6000.0
+
+    # 4. Same-day early check-out at 15:00 -> minimum 1 day (₹2,000)
+    b_same = _book_5day("1004", "9840001004")
+    assert (
+        client.post(
+            f"/api/bookings/{b_same}/check-out",
+            json={"actualCheckOutDate": today.isoformat(), "actualCheckOutTime": "15:00", "extraAmount": 0},
+        ).status_code
+        == 200
+    )
+    bill_same = client.get(f"/api/bookings/{b_same}/bill").json()
+    assert bill_same["nights"] == 1
+    assert bill_same["totalAmount"] == "2000.00"
+
+    # 5. Day 5 (today+4) at 13:00 -> capped at scheduled 5 days (₹10,000)
+    b_cap = _book_5day("1001", "9840001005")
+    assert (
+        client.post(
+            f"/api/bookings/{b_cap}/check-out",
+            json={"actualCheckOutDate": d4.isoformat(), "actualCheckOutTime": "13:00", "extraAmount": 0},
+        ).status_code
+        == 200
+    )
+    bill_cap = client.get(f"/api/bookings/{b_cap}/bill").json()
+    assert bill_cap["nights"] == 5
+    assert bill_cap["totalAmount"] == "10000.00"
+
+    # 6. Non-Bill early check-out updates nights to 2 and stays ₹0 / 0% GST
+    b_nb = _book_5day("1002", "9840001006", btype="non_bill")
+    assert (
+        client.post(
+            f"/api/bookings/{b_nb}/check-out",
+            json={"actualCheckOutDate": d2.isoformat(), "actualCheckOutTime": "10:00", "extraAmount": 0},
+        ).status_code
+        == 200
+    )
+    bill_nb = client.get(f"/api/bookings/{b_nb}/bill").json()
+    assert bill_nb["nights"] == 2
+    assert bill_nb["totalAmount"] == "0.00"
+    assert bill_nb["taxAmount"] == "0.00"

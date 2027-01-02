@@ -1578,6 +1578,35 @@ def check_in_booking(
     return _to_booking_out(_get_booking_or_404(db, booking.id))
 
 
+def compute_billable_nights_at_checkout(
+    check_in_date: date,
+    scheduled_check_out_date: date,
+    actual_check_out_date: date,
+    actual_check_out_time: str,
+    cutoff_time: str = "11:00",
+) -> int:
+    """
+    Calculate billable nights/days at check-out:
+    - On or after scheduled check-out date: keep scheduled nights (late hours use extraAmount).
+    - Early check-out (actual_check_out_date < scheduled_check_out_date):
+      - Base elapsed nights = (actual_check_out_date - check_in_date).days.
+      - Checking out after 11:00 AM (past check-in day) adds +1 day.
+      - Clamped to [1, scheduled_nights].
+    """
+    scheduled_nights = max(1, (scheduled_check_out_date - check_in_date).days)
+    if actual_check_out_date >= scheduled_check_out_date:
+        return scheduled_nights
+
+    base_nights = (actual_check_out_date - check_in_date).days
+    norm_cutoff = (cutoff_time or "11:00").strip() or "11:00"
+    norm_actual = (actual_check_out_time or "11:00").strip() or "11:00"
+    if actual_check_out_date > check_in_date and norm_actual > norm_cutoff:
+        billable = base_nights + 1
+    else:
+        billable = base_nights
+    return max(1, min(scheduled_nights, billable))
+
+
 @router.post("/api/bookings/{booking_id}/check-out", response_model=BookingOut)
 def check_out_booking(
     booking_id: str,
@@ -1616,6 +1645,21 @@ def check_out_booking(
         bill = create_bill_for_booking(db, booking)
         booking.bill = bill
 
+    scheduled_check_out_date = booking.check_out_date
+    scheduled_nights = max(1, (scheduled_check_out_date - booking.check_in_date).days)
+    is_early_checkout = actual_date < scheduled_check_out_date
+    billable_nights = (
+        compute_billable_nights_at_checkout(
+            check_in_date=booking.check_in_date,
+            scheduled_check_out_date=scheduled_check_out_date,
+            actual_check_out_date=actual_date,
+            actual_check_out_time=actual_time,
+            cutoff_time="11:00",
+        )
+        if is_early_checkout
+        else bill.nights
+    )
+
     if extra_paise > 0:
         bill.extra_charges.append(
             BillExtraCharge(
@@ -1627,9 +1671,11 @@ def check_out_booking(
             )
         )
         db.flush()
-        effective_tax_bps = 0 if is_non_bill_type(booking.booking_type) else bill.tax_rate_bps
+
+    if extra_paise > 0 or billable_nights != bill.nights:
+        effective_tax_bps = 0 if is_nb_checkout else bill.tax_rate_bps
         amounts = compute_inclusive_bill_paise(
-            nights=bill.nights,
+            nights=billable_nights,
             room_price_per_night_paise=bill.room_price_per_night_paise,
             extra_charges_paise=[c.amount_paise for c in bill.extra_charges],
             discount_paise=bill.discount_paise,
@@ -1637,6 +1683,7 @@ def check_out_booking(
         )
         for key, val in amounts.items():
             setattr(bill, key, val)
+        bill.nights = billable_nights
 
     # Full payment is required at check-out — no remaining balance on checked-out bills.
     bill.amount_received_paise = bill.total_paise
@@ -1646,6 +1693,9 @@ def check_out_booking(
     bill.updated_at = datetime.now(timezone.utc)
     booking.agreed_total_paise = bill.total_paise
 
+    if is_early_checkout:
+        booking.check_out_date = actual_date
+        booking.check_out_time = actual_time
     booking.actual_check_out_date = actual_date
     booking.actual_check_out_time = actual_time
     booking.status = "checked_out"
@@ -1661,8 +1711,12 @@ def check_out_booking(
         details={
             "bookingCode": booking.booking_code,
             "roomNumbers": [r.number for r in booking_assigned_rooms(booking)],
+            "scheduledCheckOutDate": scheduled_check_out_date.isoformat(),
             "actualCheckOutDate": actual_date.isoformat(),
             "actualCheckOutTime": actual_time,
+            "earlyCheckOut": is_early_checkout,
+            "scheduledNights": scheduled_nights,
+            "billableNights": billable_nights,
             "lateCheckOutCharge": str(paise_to_rupees(extra_paise)),
         },
     )

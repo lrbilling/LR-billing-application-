@@ -121,6 +121,26 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
     bill?.bookingType === 'non_bill' ||
     bill?.bookingType === 'non_chargeable';
 
+  const scheduledNights = booking
+    ? Math.max(1, calculateNights(booking.checkInDate, booking.checkOutDate))
+    : 1;
+  const isEarlyCheckOut = Boolean(
+    booking && actualDate && actualDate < booking.checkOutDate,
+  );
+  const afterCutoffOnEarly = Boolean(
+    booking &&
+      isEarlyCheckOut &&
+      actualDate > booking.checkInDate &&
+      (actualTime || '11:00').trim() > '11:00',
+  );
+  const billableNights = useMemo(() => {
+    if (!booking || !bill) return bill?.nights ?? 1;
+    if (!isEarlyCheckOut) return bill.nights;
+    const baseNights = calculateNights(booking.checkInDate, actualDate);
+    const raw = afterCutoffOnEarly ? baseNights + 1 : baseNights;
+    return Math.max(1, Math.min(scheduledNights, raw));
+  }, [booking, bill, isEarlyCheckOut, actualDate, afterCutoffOnEarly, scheduledNights]);
+
   const liveBill = useMemo(() => {
     if (!bill) return null;
     const previewExtras: ExtraCharge[] =
@@ -136,13 +156,13 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
           ]
         : bill.extraCharges;
     return computeBillAmounts({
-      nights: bill.nights,
+      nights: billableNights,
       roomPricePerNight: bill.roomPricePerNight,
       extraCharges: previewExtras,
       discount: parsedDiscount,
       taxRate: isNonBill ? 0 : bill.taxRate,
     });
-  }, [bill, isLate, parsedExtra, parsedDiscount, isNonBill]);
+  }, [bill, billableNights, isLate, parsedExtra, parsedDiscount, isNonBill]);
 
   const extendAddedNights = useMemo(() => {
     if (!booking || !extendDate) return 0;
@@ -1035,6 +1055,25 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
               />
             </div>
 
+            {isEarlyCheckOut && bill && (
+              <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50/80 px-3.5 py-2.5 text-xs text-sky-900">
+                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
+                <div>
+                  <p className="font-semibold">
+                    Early check-out: billed for {billableNights}{' '}
+                    {billableNights === 1 ? 'day' : 'days'} (instead of {scheduledNights})
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-sky-800">
+                    {actualDate <= booking.checkInDate
+                      ? 'Same-day check-out is billed as minimum 1 day.'
+                      : afterCutoffOnEarly
+                        ? 'Check-out is after 11:00 AM, so +1 day is added per hotel cutoff policy.'
+                        : 'Check-out is at or before 11:00 AM, so only completed nights are billed.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
             {isLate && (
               <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
                 <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
@@ -1158,6 +1197,14 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                       {formatINR(payableNow, true)}
                     </span>
                   </div>
+                  {advanceAlreadyPaid > liveBill.totalAmount && (
+                    <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900 tabular-nums">
+                      <span>Advance exceeds early check-out total — refund due to guest</span>
+                      <strong>
+                        {formatINR(roundMoney(advanceAlreadyPaid - liveBill.totalAmount), true)}
+                      </strong>
+                    </div>
+                  )}
                 </>
               ) : null}
             </div>
