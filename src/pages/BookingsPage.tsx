@@ -26,8 +26,9 @@ import {
   type BookingStatus,
 } from '../types';
 import { formatINR } from '../utils/currency';
-import { formatDateDDMMYYYY } from '../utils/dates';
+import { addDaysISO, formatDateDDMMYYYY, getTodayIST } from '../utils/dates';
 import { CheckOutModal } from '../components/bookings/CheckOutModal';
+import { EditWalkInModal } from '../components/bookings/EditWalkInModal';
 import { NewBookingChooserModal } from '../components/bookings/NewBookingChooserModal';
 import { PaymentsModal } from '../components/bookings/PaymentsModal';
 import { ReservationModal } from '../components/bookings/ReservationModal';
@@ -66,9 +67,12 @@ export function BookingsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const todayIST = getTodayIST();
   const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
   const [statusFilter, setStatusFilter] = useState<'all' | BookingStatus>('all');
-  const [selectedDate, setSelectedDate] = useState(() => searchParams.get('date') ?? '');
+  const [fromDate, setFromDate] = useState(() => searchParams.get('from') ?? searchParams.get('date') ?? '');
+  const [toDate, setToDate] = useState(() => searchParams.get('to') ?? searchParams.get('date') ?? '');
+  const [windowDays, setWindowDays] = useState<number | null>(15);
   const [detailTarget, setDetailTarget] = useState<Booking | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -81,9 +85,10 @@ export function BookingsPage() {
   const [reservationModalOpen, setReservationModalOpen] = useState(false);
   const [editingReservation, setEditingReservation] = useState<Booking | null>(null);
 
-  // Walk-in / Check-in modal
+  // Walk-in / Check-in / Edit Walk-in modals
   const [walkInModalOpen, setWalkInModalOpen] = useState(false);
   const [checkInTarget, setCheckInTarget] = useState<Booking | null>(null);
+  const [editingWalkIn, setEditingWalkIn] = useState<Booking | null>(null);
 
   // Payments (advances & refunds) modal
   const [paymentsTarget, setPaymentsTarget] = useState<Booking | null>(null);
@@ -136,14 +141,41 @@ export function BookingsPage() {
     setChooserOpen(true);
   };
 
+  const hasCustomRange = Boolean(fromDate || toDate);
+  const cutoffDate = useMemo(
+    () => (windowDays !== null ? addDaysISO(todayIST, -windowDays) : null),
+    [todayIST, windowDays],
+  );
+
   const matchesDateForTab = useCallback(
     (b: Booking, tab: 'all' | BookingStatus) => {
-      if (!selectedDate) return true;
-      if (tab === 'checked_in') return b.checkInDate === selectedDate;
-      return b.checkInDate <= selectedDate && b.checkOutDate >= selectedDate;
+      if (hasCustomRange) {
+        if (tab === 'checked_in') {
+          if (fromDate && b.checkInDate < fromDate) return false;
+          if (toDate && b.checkInDate > toDate) return false;
+          return true;
+        }
+        // Overlap match against [fromDate, toDate] inclusive
+        if (fromDate && b.checkOutDate < fromDate) return false;
+        if (toDate && b.checkInDate > toDate) return false;
+        return true;
+      }
+      if (search.trim() || cutoffDate === null) return true;
+      // Active stays (reserved / checked_in) always stay visible in the default 15-day view
+      if (b.status === 'reserved' || b.status === 'checked_in') return true;
+      return b.checkInDate >= cutoffDate || b.checkOutDate >= cutoffDate;
     },
-    [selectedDate],
+    [hasCustomRange, fromDate, toDate, search, cutoffDate],
   );
+
+  const hiddenOlderCount = useMemo(() => {
+    if (hasCustomRange || search.trim() || cutoffDate === null) return 0;
+    return bookings.filter((b) => {
+      if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+      if (b.status === 'reserved' || b.status === 'checked_in') return false;
+      return b.checkInDate < cutoffDate && b.checkOutDate < cutoffDate;
+    }).length;
+  }, [bookings, statusFilter, hasCustomRange, search, cutoffDate]);
 
   const counts = useMemo(
     () => ({
@@ -323,20 +355,34 @@ export function BookingsPage() {
                 />
               </div>
 
-              <div className="flex items-end gap-2">
-                <div className="w-44">
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="w-40">
                   <DateInput
-                    label="Check by Date"
-                    value={selectedDate}
-                    onChange={setSelectedDate}
+                    label="From Date"
+                    value={fromDate}
+                    onChange={(next) => {
+                      setFromDate(next);
+                      if (next && toDate && next > toDate) setToDate(next);
+                    }}
                   />
                 </div>
-                {selectedDate && (
+                <div className="w-40">
+                  <DateInput
+                    label="To Date"
+                    value={toDate}
+                    min={fromDate || undefined}
+                    onChange={setToDate}
+                  />
+                </div>
+                {hasCustomRange && (
                   <Button
                     size="sm"
                     variant="ghost"
                     className="min-h-10"
-                    onClick={() => setSelectedDate('')}
+                    onClick={() => {
+                      setFromDate('');
+                      setToDate('');
+                    }}
                   >
                     <X className="h-3.5 w-3.5" />
                     Clear
@@ -528,6 +574,15 @@ export function BookingsPage() {
                                 Edit
                               </Button>
                             )}
+                            {bk.status === 'checked_in' && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setEditingWalkIn(bk)}
+                              >
+                                Edit
+                              </Button>
+                            )}
                             {(isRes || bk.payments.length > 0) && (
                               <Button
                                 size="sm"
@@ -603,6 +658,37 @@ export function BookingsPage() {
                 </tbody>
               </table>
             </div>
+            {(hiddenOlderCount > 0 || (!hasCustomRange && !search.trim())) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+                <span>
+                  {hasCustomRange
+                    ? `Showing ${filteredBookings.length} booking(s) for selected date range.`
+                    : search.trim()
+                      ? `Showing ${filteredBookings.length} matching booking(s).`
+                      : windowDays !== null
+                        ? `Showing active stays + last ${windowDays} days (${filteredBookings.length} shown${hiddenOlderCount > 0 ? `, ${hiddenOlderCount} older hidden` : ''}).`
+                        : `Showing all ${filteredBookings.length} booking records.`}
+                </span>
+                {hiddenOlderCount > 0 && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setWindowDays((prev) => (prev ?? 15) + 15)}
+                    >
+                      View More (+15 days)
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setWindowDays(null)}
+                    >
+                      Show All ({filteredBookings.length + hiddenOlderCount})
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
           </Card>
         )}
       </section>
@@ -758,6 +844,12 @@ export function BookingsPage() {
         booking={checkOutTarget}
         onClose={() => setCheckOutTarget(null)}
         onCheckedOut={() => void loadAll()}
+      />
+
+      <EditWalkInModal
+        booking={editingWalkIn}
+        onClose={() => setEditingWalkIn(null)}
+        onSaved={() => void loadAll()}
       />
 
       {/* Booking Details Modal (opened by clicking any guest row) */}

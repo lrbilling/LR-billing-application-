@@ -81,3 +81,51 @@ def test_walk_in_rejects_excess_or_non_bill_advance(client: TestClient) -> None:
         },
     )
     assert nb.status_code == 400
+
+
+def test_edit_walk_in_updates_guest_and_booking_details(client: TestClient) -> None:
+    room = client.post(
+        "/api/rooms",
+        json={"number": "4005", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    today = date.today()
+    t1 = (today + timedelta(days=1)).isoformat()
+
+    created = client.post(
+        "/api/bookings",
+        json={
+            "guestName": "Old Name",
+            "guestPhone": "9876504005",
+            "roomId": room["id"],
+            "checkInDate": today.isoformat(),
+            "checkOutDate": t1,
+            "idChecked": True,
+        },
+    )
+    assert created.status_code == 201, created.text
+    booking_id = created.json()["booking"]["id"]
+
+    upd = client.put(
+        f"/api/bookings/{booking_id}/dates",
+        json={
+            "guestName": "Corrected Name",
+            "guestPhone": "+919876504009",
+            "guestAddress": "12 Gandhi Street, Kanchipuram",
+            "guestGstin": "33ABCDE1234F1Z5",
+            "gender": "female",
+            "numPersons": 3,
+            "checkInDate": today.isoformat(),
+            "checkOutDate": t1,
+            "idChecked": True,
+            "notes": "Updated at desk",
+        },
+    )
+    assert upd.status_code == 200, upd.text
+    bk = upd.json()["booking"]
+    assert bk["guestName"] == "Corrected Name"
+    assert bk["guestPhone"] == "+919876504009"
+    assert bk["guestAddress"] == "12 Gandhi Street, Kanchipuram"
+    assert bk["guestGstin"] == "33ABCDE1234F1Z5"
+    assert bk["gender"] == "female"
+    assert bk["numPersons"] == 3
+    assert bk["notes"] == "Updated at desk"

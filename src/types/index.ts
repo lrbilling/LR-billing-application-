@@ -433,12 +433,18 @@ export interface ExtendAvailabilityResponse {
 
 export interface UpdateBookingDatesInput {
   bookingDate?: string;
+  guestName?: string;
+  guestPhone?: string;
+  guestAddress?: string;
+  guestGstin?: string;
   checkInDate: string;
   checkInTime?: string;
   checkOutDate: string;
   checkOutTime?: string;
   gender?: Gender;
   numPersons?: number;
+  idChecked?: boolean;
+  notes?: string;
   bookedThrough?: string;
   bookedThroughOther?: string;
   bookingType?: BookingType;

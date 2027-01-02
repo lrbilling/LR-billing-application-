@@ -1115,6 +1115,40 @@ def update_booking_dates(
 
     if payload.booking_date is not None:
         booking.booking_date = payload.booking_date
+    if payload.guest_phone is not None:
+        new_phone = payload.guest_phone.strip()
+        new_digits = phone_digits_only(new_phone)
+        existing_by_phone = (
+            db.execute(
+                select(Guest).where(
+                    Guest.phone_digits == new_digits,
+                    Guest.id != booking.guest_id,
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if existing_by_phone is not None:
+            booking.guest_id = existing_by_phone.id
+            booking.guest = existing_by_phone
+        elif booking.guest is not None:
+            booking.guest.phone = new_phone
+            booking.guest.phone_digits = new_digits
+    if payload.guest_name is not None and booking.guest is not None:
+        clean_name = payload.guest_name.strip()
+        if clean_name:
+            booking.guest.name = clean_name
+    if payload.guest_address is not None and booking.guest is not None:
+        booking.guest.address = payload.guest_address.strip() or None
+    if payload.guest_gstin is not None:
+        norm_gstin = _normalize_gstin(payload.guest_gstin)
+        booking.guest_gstin = norm_gstin
+        if booking.guest is not None:
+            booking.guest.gstin = norm_gstin
+    if payload.id_checked is not None:
+        booking.id_checked = payload.id_checked
+    if payload.notes is not None:
+        booking.notes = payload.notes.strip() or None
     if payload.gender is not None:
         booking.gender = payload.gender
         if booking.guest and payload.gender in ("male", "female", "other"):

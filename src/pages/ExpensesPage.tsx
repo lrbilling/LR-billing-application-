@@ -390,7 +390,7 @@ export function ExpensesPage() {
 
       {/* Summary KPI Cards */}
       {summary && (
-        <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Card className="p-4">
             <p className="text-xs font-semibold text-slate-500 uppercase">Total Active</p>
             <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">₹{summary.totalAmount}</p>
@@ -403,10 +403,6 @@ export function ExpensesPage() {
           <Card className="border-amber-200 bg-amber-50/70 p-4">
             <p className="text-xs font-semibold text-amber-800 uppercase">Pending</p>
             <p className="mt-1 text-2xl font-bold tabular-nums text-amber-900">₹{summary.pendingAmount}</p>
-          </Card>
-          <Card className="border-rose-200 bg-rose-50/70 p-4">
-            <p className="text-xs font-semibold text-rose-700 uppercase">Returned</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums text-rose-800">₹{summary.returnedAmount}</p>
           </Card>
         </section>
       )}
@@ -527,11 +523,6 @@ export function ExpensesPage() {
                           <p className="text-[11px] text-slate-400">
                             By {exp.createdByName} ({exp.createdByRole}) · {PAYMENT_MODE_LABELS[exp.paymentMode]}
                           </p>
-                          {exp.returnReason && exp.verificationStatus === 'returned' && (
-                            <p className="mt-1 text-xs font-medium text-rose-700">
-                              Returned: {exp.returnReason}
-                            </p>
-                          )}
                           {exp.voidReason && exp.status === 'voided' && (
                             <p className="mt-1 text-xs font-medium text-slate-600">
                               Voided: {exp.voidReason}
@@ -548,8 +539,6 @@ export function ExpensesPage() {
                             <Badge tone="green">
                               <Lock className="h-3 w-3" /> Verified
                             </Badge>
-                          ) : exp.verificationStatus === 'returned' ? (
-                            <Badge tone="rose">Returned</Badge>
                           ) : (
                             <Badge tone="amber">Pending</Badge>
                           )}

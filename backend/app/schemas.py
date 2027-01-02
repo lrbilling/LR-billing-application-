@@ -337,12 +337,18 @@ class ReservationCheckInInput(CamelModel):
 
 class UpdateBookingDatesInput(CamelModel):
     booking_date: Optional[date] = None
+    guest_name: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    guest_phone: Optional[str] = Field(default=None, min_length=7, max_length=32)
+    guest_address: Optional[str] = Field(default=None, max_length=500)
+    guest_gstin: Optional[str] = Field(default=None, max_length=32)
     check_in_date: date
     check_in_time: Optional[str] = None
     check_out_date: date
     check_out_time: Optional[str] = None
     gender: Optional[Gender] = None
     num_persons: Optional[int] = Field(default=None, ge=1, le=50)
+    id_checked: Optional[bool] = None
+    notes: Optional[str] = Field(default=None, max_length=500)
     booked_through: Optional[str] = Field(default=None, min_length=1, max_length=64)
     booked_through_other: Optional[str] = Field(default=None, max_length=120)
     booking_type: Optional[BookingType] = None
@@ -352,6 +358,13 @@ class UpdateBookingDatesInput(CamelModel):
     room_type: Optional[RoomType] = None
     num_rooms: Optional[int] = Field(default=None, ge=1, le=50)
     agreed_total: Optional[Decimal] = Field(default=None, ge=0)
+
+    @field_validator("guest_phone")
+    @classmethod
+    def check_optional_edit_phone(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return validate_mobile_number(value)
 
     @field_validator("check_in_time", "check_out_time")
     @classmethod
