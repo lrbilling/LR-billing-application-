@@ -10,7 +10,6 @@ import {
   Lock,
   Pencil,
   Plus,
-  RotateCcw,
   Search,
   Wallet,
 } from 'lucide-react';
@@ -78,8 +77,8 @@ export function ExpensesPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Return / Void modals
-  const [reasonAction, setReasonAction] = useState<{ mode: 'return' | 'void'; expense: ExpenseItem } | null>(null);
+  // Void modal
+  const [voidTarget, setVoidTarget] = useState<ExpenseItem | null>(null);
   const [reasonText, setReasonText] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -260,22 +259,17 @@ export function ExpensesPage() {
     }
   };
 
-  const handleConfirmReasonAction = async () => {
-    if (!reasonAction) return;
+  const handleConfirmVoid = async () => {
+    if (!voidTarget) return;
     if (!reasonText.trim()) {
       showToast('A reason is required.', 'error');
       return;
     }
-    setBusyId(reasonAction.expense.id);
+    setBusyId(voidTarget.id);
     try {
-      if (reasonAction.mode === 'return') {
-        await expensesApi.returnExpense(reasonAction.expense.id, reasonText.trim());
-        showToast(`Returned ${reasonAction.expense.expenseCode} for correction.`, 'info');
-      } else {
-        await expensesApi.voidExpense(reasonAction.expense.id, reasonText.trim());
-        showToast(`Voided ${reasonAction.expense.expenseCode}.`, 'info');
-      }
-      setReasonAction(null);
+      await expensesApi.voidExpense(voidTarget.id, reasonText.trim());
+      showToast(`Voided ${voidTarget.expenseCode}.`, 'info');
+      setVoidTarget(null);
       setReasonText('');
       await loadAll();
     } catch (err) {
@@ -593,32 +587,18 @@ export function ExpensesPage() {
                               </Button>
                             )}
                             {isAdmin && exp.status !== 'voided' && (
-                              <>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  title="Return for Correction"
-                                  onClick={() => {
-                                    setReasonAction({ mode: 'return', expense: exp });
-                                    setReasonText('');
-                                  }}
-                                  className="text-amber-700 hover:bg-amber-50"
-                                >
-                                  <RotateCcw className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  title="Void Expense"
-                                  onClick={() => {
-                                    setReasonAction({ mode: 'void', expense: exp });
-                                    setReasonText('');
-                                  }}
-                                  className="text-rose-700 hover:bg-rose-50"
-                                >
-                                  <Ban className="h-3.5 w-3.5" />
-                                </Button>
-                              </>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title="Void Expense"
+                                onClick={() => {
+                                  setVoidTarget(exp);
+                                  setReasonText('');
+                                }}
+                                className="text-rose-700 hover:bg-rose-50"
+                              >
+                                <Ban className="h-3.5 w-3.5" />
+                              </Button>
                             )}
                           </div>
                         </td>
@@ -912,20 +892,12 @@ export function ExpensesPage() {
         </form>
       </Modal>
 
-      {/* Return / Void Reason Modal (Admin) */}
+      {/* Void Reason Modal (Admin) */}
       <Modal
-        open={Boolean(reasonAction)}
-        onClose={() => setReasonAction(null)}
-        title={
-          reasonAction?.mode === 'void'
-            ? `Void ${reasonAction.expense.expenseCode}`
-            : `Return ${reasonAction?.expense.expenseCode} for Correction`
-        }
-        description={
-          reasonAction?.mode === 'void'
-            ? 'Voided expenses are excluded from totals but preserved permanently in history.'
-            : 'Staff will be able to edit and resubmit this expense.'
-        }
+        open={Boolean(voidTarget)}
+        onClose={() => setVoidTarget(null)}
+        title={`Void ${voidTarget?.expenseCode ?? ''}`}
+        description="Voided expenses are excluded from totals but preserved permanently in history."
         maxWidthClass="max-w-md"
       >
         <div className="space-y-3">
@@ -937,13 +909,13 @@ export function ExpensesPage() {
             className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:border-teal-600 focus:outline-none"
           />
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setReasonAction(null)}>Cancel</Button>
+            <Button variant="secondary" onClick={() => setVoidTarget(null)}>Cancel</Button>
             <Button
-              variant={reasonAction?.mode === 'void' ? 'danger' : 'primary'}
-              isLoading={busyId === reasonAction?.expense.id}
-              onClick={() => void handleConfirmReasonAction()}
+              variant="danger"
+              isLoading={busyId === voidTarget?.id}
+              onClick={() => void handleConfirmVoid()}
             >
-              Confirm
+              Confirm Void
             </Button>
           </div>
         </div>
