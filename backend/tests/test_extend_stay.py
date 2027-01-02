@@ -285,6 +285,20 @@ def test_extend_and_move_to_different_room_records_history_and_upgrade(client: T
     assert float(ebody["bill"]["totalAmount"]) == 7400.0
     assert any("101 → 203" in c["description"] for c in ebody["bill"]["extraCharges"])
     assert round(float(ebody["bill"]["taxableAmount"]) + float(ebody["bill"]["taxAmount"]), 2) == 7400.0
+    assert ebody["bill"]["roomStayHistory"] == [
+        {
+            "roomNumber": "101",
+            "checkInDate": today.isoformat(),
+            "checkOutDate": d1.isoformat(),
+            "nights": 1,
+        },
+        {
+            "roomNumber": "203",
+            "checkInDate": d1.isoformat(),
+            "checkOutDate": d3.isoformat(),
+            "nights": 2,
+        },
+    ]
 
     hist = client.get(f"/api/bookings/{booking_id}/extensions").json()
     assert len(hist) == 1
@@ -714,3 +728,84 @@ def test_edit_checked_out_bill_updates_guest_rate_and_nights(client: TestClient)
     assert f_bill["guestGstin"] == "29ABCDE1234F1Z5"
     assert float(f_bill["totalAmount"]) == 5100.0
     assert f_bill["paymentStatus"] == "paid"
+    assert f_bill["roomStayHistory"] == []
+
+
+def test_bill_room_stay_history_multi_room_partial_change(client: TestClient) -> None:
+    r1 = client.post(
+        "/api/rooms",
+        json={"number": "3001", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    r2 = client.post(
+        "/api/rooms",
+        json={"number": "3002", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    r3 = client.post(
+        "/api/rooms",
+        json={"number": "3003", "type": "3 Bedroom", "pricePerNight": "2500"},
+    ).json()
+    today = date.today()
+    d1 = today + timedelta(days=1)
+    d3 = today + timedelta(days=3)
+    d4 = today + timedelta(days=4)
+
+    created = client.post(
+        "/api/bookings",
+        json={
+            "guestName": "Group Stay",
+            "guestPhone": "9876503001",
+            "roomIds": [r1["id"], r2["id"]],
+            "checkInDate": today.isoformat(),
+            "checkOutDate": d1.isoformat(),
+            "bookingType": "billing",
+        },
+    )
+    assert created.status_code == 201, created.text
+    booking_id = created.json()["booking"]["id"]
+
+    # First extend: keep 3001, swap 3002 -> 3003 for d1..d3
+    ext1 = client.post(
+        f"/api/bookings/{booking_id}/extend",
+        json={
+            "newCheckOutDate": d3.isoformat(),
+            "newCheckOutTime": "11:00",
+            "newRoomIds": [r1["id"], r3["id"]],
+            "reason": "3002 reserved, moved to 3003",
+        },
+    )
+    assert ext1.status_code == 200, ext1.text
+
+    # Second extend: same rooms (3001, 3003) for d3..d4
+    ext2 = client.post(
+        f"/api/bookings/{booking_id}/extend",
+        json={
+            "newCheckOutDate": d4.isoformat(),
+            "newCheckOutTime": "11:00",
+            "newRoomIds": [r1["id"], r3["id"]],
+        },
+    )
+    assert ext2.status_code == 200, ext2.text
+
+    fetched = client.get(f"/api/bookings/{booking_id}/bill")
+    assert fetched.status_code == 200, fetched.text
+    history = fetched.json()["roomStayHistory"]
+    assert history == [
+        {
+            "roomNumber": "3001",
+            "checkInDate": today.isoformat(),
+            "checkOutDate": d4.isoformat(),
+            "nights": 4,
+        },
+        {
+            "roomNumber": "3002",
+            "checkInDate": today.isoformat(),
+            "checkOutDate": d1.isoformat(),
+            "nights": 1,
+        },
+        {
+            "roomNumber": "3003",
+            "checkInDate": d1.isoformat(),
+            "checkOutDate": d4.isoformat(),
+            "nights": 3,
+        },
+    ]

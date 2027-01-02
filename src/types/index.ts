@@ -466,6 +466,13 @@ export interface ExtraCharge {
 
 export type PaymentStatus = 'paid' | 'unpaid';
 
+export interface RoomStaySegment {
+  roomNumber: string;
+  checkInDate: string;
+  checkOutDate: string;
+  nights: number;
+}
+
 export interface Bill {
   id: string;
   /** Financial-year format, e.g. 2026-2027/851 */
@@ -492,6 +499,7 @@ export interface Bill {
   bookingMode?: BookingMode;
   roomNumber: string;
   roomNumbers?: string[];
+  roomStayHistory?: RoomStaySegment[];
   roomType: string;
   numRooms?: number;
   netAdvance?: number;

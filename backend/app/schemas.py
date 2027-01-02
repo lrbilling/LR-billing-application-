@@ -496,6 +496,13 @@ class ExtraChargeSchema(CamelModel):
         return _fmt_dec(value)
 
 
+class RoomStaySegmentOut(CamelModel):
+    room_number: str
+    check_in_date: date
+    check_out_date: date
+    nights: int
+
+
 class BillOut(CamelModel):
     id: str
     invoice_number: str
@@ -520,6 +527,7 @@ class BillOut(CamelModel):
     booking_mode: BookingMode = "walk_in"
     room_number: str
     room_numbers: list[str] = Field(default_factory=list)
+    room_stay_history: list[RoomStaySegmentOut] = Field(default_factory=list)
     room_type: str
     num_rooms: int = 1
     room_counts: list[RoomTypeCountInput] = Field(default_factory=list)

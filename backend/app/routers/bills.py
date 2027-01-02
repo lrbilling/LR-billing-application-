@@ -19,6 +19,7 @@ from app.schemas import (
     BillOut,
     DashboardSummaryOut,
     ExtraChargeSchema,
+    RoomStaySegmentOut,
     RoomTypeFreeTonightOut,
     UpdateBillInput,
     phone_digits_only,
@@ -47,6 +48,82 @@ from app.services.notifications import record_notification
 from app.services.retention import raise_if_archived_for_device
 
 router = APIRouter(tags=["billing"])
+
+
+def _split_room_labels(label: Optional[str]) -> list[str]:
+    if not label:
+        return []
+    return [part.strip() for part in label.split(",") if part.strip()]
+
+
+def build_room_stay_history(booking: Booking) -> list[RoomStaySegmentOut]:
+    """
+    Build chronological per-room stay periods from recorded stay_extensions.
+    Returns an empty list when no room change occurred during the stay.
+    """
+    extensions = sorted(
+        list(booking.stay_extensions or []),
+        key=lambda e: (
+            e.created_at.astimezone(timezone.utc).replace(tzinfo=None)
+            if e.created_at and e.created_at.tzinfo is not None
+            else (e.created_at or datetime.min),
+            e.previous_check_out_date,
+            e.new_check_out_date,
+            e.id,
+        ),
+    )
+    changed_exts = [e for e in extensions if e.room_changed]
+    if not changed_exts:
+        return []
+
+    current_fallback = booking_room_numbers_label(booking)
+    raw_periods: list[tuple[list[str], date, date]] = []
+    seg_start = booking.check_in_date
+    seg_rooms = _split_room_labels(extensions[0].previous_room_numbers or current_fallback)
+
+    for ext in changed_exts:
+        prev_rooms = _split_room_labels(ext.previous_room_numbers) or seg_rooms
+        new_rooms = _split_room_labels(ext.new_room_numbers) or prev_rooms
+        if ext.previous_check_out_date > seg_start and prev_rooms:
+            raw_periods.append((prev_rooms, seg_start, ext.previous_check_out_date))
+        elif not raw_periods and prev_rooms:
+            raw_periods.append((prev_rooms, seg_start, ext.previous_check_out_date))
+        seg_rooms = new_rooms
+        seg_start = ext.previous_check_out_date
+
+    final_rooms = _split_room_labels(current_fallback) or seg_rooms
+    if booking.check_out_date > seg_start and final_rooms:
+        raw_periods.append((final_rooms, seg_start, booking.check_out_date))
+    elif not raw_periods and final_rooms:
+        raw_periods.append((final_rooms, seg_start, booking.check_out_date))
+
+    # Expand per room in order of first appearance, merging consecutive spans for the same room.
+    spans_by_room: dict[str, list[list[date]]] = {}
+    room_order: list[str] = []
+    for rooms_list, p_start, p_end in raw_periods:
+        for room_num in rooms_list:
+            if room_num not in spans_by_room:
+                spans_by_room[room_num] = [[p_start, p_end]]
+                room_order.append(room_num)
+            else:
+                last = spans_by_room[room_num][-1]
+                if last[1] == p_start:
+                    last[1] = max(last[1], p_end)
+                else:
+                    spans_by_room[room_num].append([p_start, p_end])
+
+    out: list[RoomStaySegmentOut] = []
+    for room_num in room_order:
+        for s_date, e_date in spans_by_room[room_num]:
+            out.append(
+                RoomStaySegmentOut(
+                    room_number=room_num,
+                    check_in_date=s_date,
+                    check_out_date=e_date,
+                    nights=max(0, (e_date - s_date).days),
+                )
+            )
+    return out
 
 
 def serialize_bill(db: Session, bill: Bill) -> BillOut:
@@ -78,6 +155,7 @@ def serialize_bill(db: Session, bill: Bill) -> BillOut:
         booking_mode=booking.booking_mode,  # type: ignore[arg-type]
         room_number=booking_room_numbers_label(booking),
         room_numbers=[r.number for r in booking_assigned_rooms(booking)],
+        room_stay_history=build_room_stay_history(booking),
         room_type=booking_room_type_label(booking),
         num_rooms=max(1, len(booking_assigned_rooms(booking)) or booking.num_rooms),
         net_advance=paise_to_rupees(booking_net_advance_paise(booking)),
@@ -124,6 +202,7 @@ def _load_bill_by_booking_id(db: Session, booking_id: str) -> Bill:
             joinedload(Bill.booking).joinedload(Booking.room),
             joinedload(Bill.booking).joinedload(Booking.assigned_rooms).joinedload(BookingRoom.room),
             joinedload(Bill.booking).joinedload(Booking.payments),
+            joinedload(Bill.booking).selectinload(Booking.stay_extensions),
         )
         .where(Bill.booking_id == booking_id)
     ).unique().scalar_one_or_none()
@@ -149,6 +228,7 @@ def list_bills(
                 joinedload(Bill.booking).joinedload(Booking.room),
                 joinedload(Bill.booking).joinedload(Booking.assigned_rooms).joinedload(BookingRoom.room),
                 joinedload(Bill.booking).joinedload(Booking.payments),
+                joinedload(Bill.booking).selectinload(Booking.stay_extensions),
             )
             .order_by(Bill.invoice_date.desc(), Bill.invoice_number.desc())
         )

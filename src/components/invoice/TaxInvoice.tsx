@@ -125,6 +125,11 @@ export function TaxInvoice({ bill, settings }: TaxInvoiceProps) {
 
   const totalQtyCount = serviceRows.reduce((sum, row) => sum + row.qtyCount, 0);
   const totalWords = amountToIndianWords(bill.totalAmount);
+  const roomStayHistory = bill.roomStayHistory ?? [];
+  const hasRoomStayHistory = roomStayHistory.length > 0;
+  const headerRoomNumbers = hasRoomStayHistory
+    ? Array.from(new Set(roomStayHistory.map((seg) => seg.roomNumber))).join(', ')
+    : bill.roomNumber;
 
   return (
     <article
@@ -190,35 +195,50 @@ export function TaxInvoice({ bill, settings }: TaxInvoiceProps) {
         </header>
 
         {/* 2. INVOICE META ROW (exact labels & date separators + times, kept compact for 1 A4 page) */}
-        <section className="grid grid-cols-5 gap-3 border-b-[1.5px] border-[#c4a657] py-2.5 text-[10.5px]">
-          <div>
-            <p className="font-semibold text-[#23262b]">Invoice No.</p>
-            <p className="mt-0.5 tabular-nums text-[#3a3f47]">{bill.invoiceNumber}</p>
+        <section className="border-b-[1.5px] border-[#c4a657] py-2.5 text-[10.5px]">
+          <div className="grid grid-cols-5 gap-3">
+            <div>
+              <p className="font-semibold text-[#23262b]">Invoice No.</p>
+              <p className="mt-0.5 tabular-nums text-[#3a3f47]">{bill.invoiceNumber}</p>
+            </div>
+            <div>
+              <p className="font-semibold text-[#23262b]">Invoice Date</p>
+              <p className="mt-0.5 tabular-nums text-[#3a3f47]">
+                {formatDateDDMMYYYY(bill.invoiceDate)}
+              </p>
+            </div>
+            <div>
+              <p className="font-semibold text-[#23262b]">Check - in</p>
+              <p className="mt-0.5 tabular-nums text-[#3a3f47]">
+                {formatDateDots(bill.checkInDate)}
+                {bill.checkInTime ? ` ${bill.checkInTime}` : ''}
+              </p>
+            </div>
+            <div>
+              <p className="font-semibold text-[#23262b]">check - out</p>
+              <p className="mt-0.5 tabular-nums text-[#3a3f47]">
+                {formatDateDots(bill.checkOutDate)}
+                {bill.checkOutTime ? ` ${bill.checkOutTime}` : ''}
+              </p>
+            </div>
+            <div>
+              <p className="font-semibold uppercase text-[#23262b]">ROOM NUMBER</p>
+              <p className="mt-0.5 tabular-nums text-[#3a3f47]">{headerRoomNumbers}</p>
+            </div>
           </div>
-          <div>
-            <p className="font-semibold text-[#23262b]">Invoice Date</p>
-            <p className="mt-0.5 tabular-nums text-[#3a3f47]">
-              {formatDateDDMMYYYY(bill.invoiceDate)}
-            </p>
-          </div>
-          <div>
-            <p className="font-semibold text-[#23262b]">Check - in</p>
-            <p className="mt-0.5 tabular-nums text-[#3a3f47]">
-              {formatDateDots(bill.checkInDate)}
-              {bill.checkInTime ? ` ${bill.checkInTime}` : ''}
-            </p>
-          </div>
-          <div>
-            <p className="font-semibold text-[#23262b]">check - out</p>
-            <p className="mt-0.5 tabular-nums text-[#3a3f47]">
-              {formatDateDots(bill.checkOutDate)}
-              {bill.checkOutTime ? ` ${bill.checkOutTime}` : ''}
-            </p>
-          </div>
-          <div>
-            <p className="font-semibold uppercase text-[#23262b]">ROOM NUMBER</p>
-            <p className="mt-0.5 tabular-nums text-[#3a3f47]">{bill.roomNumber}</p>
-          </div>
+          {hasRoomStayHistory && (
+            <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t border-[#efe4c3] pt-1.5 text-[10px] text-[#3a3f47]">
+              <span className="font-semibold text-[#23262b]">Room Stay Details:</span>
+              <span className="tabular-nums">
+                {roomStayHistory
+                  .map(
+                    (seg) =>
+                      `${seg.roomNumber} (${formatDateDots(seg.checkInDate)} - ${formatDateDots(seg.checkOutDate)})`,
+                  )
+                  .join(', ')}
+              </span>
+            </div>
+          )}
         </section>
 
         {/* 3. BILL TO, PLACE OF SUPPLY & BOOKING DETAILS */}
