@@ -884,7 +884,7 @@ def list_expense_receipts(
     return [_serialize_receipt(r) for r in (exp.receipts or [])]
 
 
-@router.post("/{expense_id}/receipts", status_code=status.HTTP_201_CREATED)
+@router.post("/{expense_id}/receipts", status_code=status.HTTP_410_GONE)
 async def upload_expense_receipt(
     expense_id: str,
     file: UploadFile = File(...),
@@ -892,61 +892,10 @@ async def upload_expense_receipt(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    exp = _get_expense_or_404(db, expense_id)
-    _check_can_modify_receipts(current_user, exp)
-
-    orig_name = Path(file.filename or "receipt").name[:200]
-    ext = Path(orig_name).suffix.lower()
-    if ext not in ALLOWED_RECEIPT_EXTS:
-        raise HTTPException(
-            status_code=400,
-            detail="Only JPG, PNG, WEBP, and PDF receipts are allowed.",
-        )
-
-    raw = await file.read()
-    if not raw:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-    if len(raw) > MAX_RECEIPT_BYTES:
-        raise HTTPException(status_code=413, detail="Receipt file exceeds 10 MB limit.")
-
-    detected_ct = _detect_magic_content_type(raw, ext)
-    RECEIPTS_DIR.mkdir(parents=True, exist_ok=True)
-    stored_name = f"{uuid.uuid4().hex}{ext}"
-    dest = (RECEIPTS_DIR / stored_name).resolve()
-    if not dest.is_relative_to(RECEIPTS_DIR.resolve()):
-        raise HTTPException(status_code=400, detail="Invalid filename.")
-    dest.write_bytes(raw)
-
-    new_id = f"rcpt-{uuid.uuid4().hex[:10]}"
-    receipt = ExpenseReceipt(
-        id=new_id,
-        expense_id=exp.id,
-        stored_filename=stored_name,
-        original_filename=orig_name,
-        content_type=detected_ct,
-        size_bytes=len(raw),
-        uploaded_by_id=current_user.id,
-        is_current=True,
-        created_at=_utc_now(),
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="Receipt uploads have been disabled to conserve cloud storage.",
     )
-    db.add(receipt)
-    db.flush()
-
-    if replaceReceiptId:
-        old = db.get(ExpenseReceipt, replaceReceiptId)
-        if old and old.expense_id == exp.id and old.is_current:
-            old.is_current = False
-            old.replaced_by_id = new_id
-            _add_event(
-                db, exp.id, "receipt_replaced", current_user,
-                f"Replaced receipt '{old.original_filename}' with '{orig_name}' (history kept).",
-            )
-    else:
-        _add_event(db, exp.id, "receipt_uploaded", current_user, f"Uploaded receipt '{orig_name}'.")
-
-    exp.updated_at = _utc_now()
-    db.commit()
-    return _serialize_receipt(receipt)
 
 
 @router.get("/{expense_id}/receipts/{receipt_id}/download")

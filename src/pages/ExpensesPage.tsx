@@ -1,21 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Ban,
   BarChart3,
   CheckCircle2,
-  Download,
   FileSpreadsheet,
   History,
   Loader2,
   Lock,
-  Paperclip,
   Pencil,
   Plus,
   RotateCcw,
   Search,
-  Trash2,
-  Upload,
   Wallet,
 } from 'lucide-react';
 import { env } from '../config/env';
@@ -25,7 +21,6 @@ import {
   type ExpenseCategory,
   type ExpenseItem,
   type ExpensePaymentMode,
-  type ExpenseReceipt,
   type ExpenseRoomScope,
   type ExpenseSummary,
 } from '../services/expensesApi';
@@ -83,14 +78,6 @@ export function ExpensesPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Receipts modal
-  const [receiptTarget, setReceiptTarget] = useState<ExpenseItem | null>(null);
-  const [receipts, setReceipts] = useState<ExpenseReceipt[]>([]);
-  const [loadingReceipts, setLoadingReceipts] = useState(false);
-  const [uploadingReceipt, setUploadingReceipt] = useState(false);
-  const replaceIdRef = useRef<string | undefined>(undefined);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
   // Return / Void modals
   const [reasonAction, setReasonAction] = useState<{ mode: 'return' | 'void'; expense: ExpenseItem } | null>(null);
   const [reasonText, setReasonText] = useState('');
@@ -119,7 +106,7 @@ export function ExpensesPage() {
         q: search.trim() || undefined,
       };
       const [catList, roomList, expList, sumData] = await Promise.all([
-        expensesApi.listCategories(isAdmin && tab === 'categories'),
+        expensesApi.listCategories(false),
         api.getRooms(),
         expensesApi.listExpenses(filters),
         expensesApi.getSummary(filters),
@@ -133,7 +120,7 @@ export function ExpensesPage() {
     } finally {
       setLoading(false);
     }
-  }, [filterYear, filterMonth, filterCategory, filterScope, search, isAdmin, tab]);
+  }, [filterYear, filterMonth, filterCategory, filterScope, search]);
 
   useEffect(() => {
     void loadAll();
@@ -260,64 +247,6 @@ export function ExpensesPage() {
     }
   };
 
-  const openReceipts = async (exp: ExpenseItem) => {
-    setReceiptTarget(exp);
-    setReceipts([]);
-    setLoadingReceipts(true);
-    try {
-      const list = await expensesApi.listReceipts(exp.id);
-      setReceipts(list);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not load receipts.', 'error');
-    } finally {
-      setLoadingReceipts(false);
-    }
-  };
-
-  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !receiptTarget) return;
-    setUploadingReceipt(true);
-    try {
-      await expensesApi.uploadReceipt(receiptTarget.id, file, replaceIdRef.current);
-      replaceIdRef.current = undefined;
-      showToast('Receipt uploaded privately.', 'success');
-      const list = await expensesApi.listReceipts(receiptTarget.id);
-      setReceipts(list);
-      await loadAll();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Upload failed.', 'error');
-    } finally {
-      setUploadingReceipt(false);
-    }
-  };
-
-  const handleDownloadReceipt = async (expId: string, rcpt: ExpenseReceipt) => {
-    try {
-      const blob = await expensesApi.downloadReceipt(expId, rcpt.id);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = rcpt.originalFilename;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Download failed.', 'error');
-    }
-  };
-
-  const handleRemoveReceipt = async (expId: string, rcpt: ExpenseReceipt) => {
-    try {
-      await expensesApi.removeReceipt(expId, rcpt.id);
-      showToast('Receipt removed (kept in history).', 'info');
-      setReceipts(await expensesApi.listReceipts(expId));
-      await loadAll();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not remove receipt.', 'error');
-    }
-  };
-
   const handleVerify = async (exp: ExpenseItem) => {
     setBusyId(exp.id);
     try {
@@ -415,7 +344,7 @@ export function ExpensesPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Expenses</h1>
           <p className="mt-1 text-sm text-slate-500">
             {isAdmin
-              ? 'Manage all 22 categories, verify/lock entries, void with reason, and review private receipts.'
+              ? 'Manage categories, verify/lock entries, and void with reason.'
               : 'Add and track your own expenses across permitted categories. Verified expenses are locked.'}
           </p>
         </div>
@@ -636,15 +565,6 @@ export function ExpensesPage() {
                             <Button
                               size="sm"
                               variant="ghost"
-                              title="Receipts"
-                              onClick={() => void openReceipts(exp)}
-                            >
-                              <Paperclip className="h-3.5 w-3.5" />
-                              <span className="tabular-nums text-xs">{exp.receiptCount}</span>
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
                               title="History"
                               onClick={() => setHistoryTarget(exp)}
                             >
@@ -808,24 +728,20 @@ export function ExpensesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {categories.map((cat) => (
-                  <tr key={cat.id} className={cat.isActive ? '' : 'bg-slate-50 text-slate-400'}>
+                {activeCategories.map((cat) => (
+                  <tr key={cat.id}>
                     <td className="px-5 py-3 font-medium">{cat.name}</td>
                     <td className="px-4 py-3">
-                      <Badge tone={cat.isActive ? 'green' : 'slate'}>
-                        {cat.isActive ? 'Active' : 'Inactive (legacy)'}
-                      </Badge>
+                      <Badge tone="green">Active</Badge>
                     </td>
                     <td className="px-5 py-3 text-right">
-                      {cat.isActive && (
-                        <Button
-                          size="sm"
-                          variant={cat.allowStaff ? 'primary' : 'secondary'}
-                          onClick={() => void handleToggleStaffPerm(cat)}
-                        >
-                          {cat.allowStaff ? 'Admin + Staff' : 'Admin Only'}
-                        </Button>
-                      )}
+                      <Button
+                        size="sm"
+                        variant={cat.allowStaff ? 'primary' : 'secondary'}
+                        onClick={() => void handleToggleStaffPerm(cat)}
+                      >
+                        {cat.allowStaff ? 'Admin + Staff' : 'Admin Only'}
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -994,100 +910,6 @@ export function ExpensesPage() {
             </Button>
           </div>
         </form>
-      </Modal>
-
-      {/* Private Receipts Modal */}
-      <Modal
-        open={Boolean(receiptTarget)}
-        onClose={() => setReceiptTarget(null)}
-        title={`Receipts · ${receiptTarget?.expenseCode ?? ''}`}
-        description="Stored privately outside Git & public web folders. Replaced/removed files remain in history."
-        maxWidthClass="max-w-lg"
-      >
-        {receiptTarget && (
-          <div className="space-y-4">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp,.pdf"
-              onChange={handleFileChange}
-              className="hidden"
-            />
-            {receiptTarget.status !== 'voided' && (isAdmin || !receiptTarget.isLocked) && (
-              <div className="flex justify-end">
-                <Button
-                  size="sm"
-                  isLoading={uploadingReceipt}
-                  onClick={() => {
-                    replaceIdRef.current = undefined;
-                    fileInputRef.current?.click();
-                  }}
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  Upload Receipt
-                </Button>
-              </div>
-            )}
-            {receiptTarget.isLocked && !isAdmin && (
-              <p className="rounded-lg bg-slate-100 p-2.5 text-xs text-slate-600">
-                This expense is verified and locked. You can view/download receipts only.
-              </p>
-            )}
-            {loadingReceipts ? (
-              <Loader2 className="mx-auto h-5 w-5 animate-spin text-teal-700" />
-            ) : receipts.length === 0 ? (
-              <p className="py-4 text-center text-xs text-slate-500">No receipts uploaded yet.</p>
-            ) : (
-              <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                {receipts.map((r) => (
-                  <li key={r.id} className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-slate-900">{r.originalFilename}</p>
-                      <p className="text-slate-500 tabular-nums">
-                        {Math.max(1, Math.round(r.sizeBytes / 1024))} KB ·{' '}
-                        {r.isCurrent ? 'Current' : r.removedAt ? 'Removed (history)' : 'Replaced (history)'}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        title="Download"
-                        onClick={() => void handleDownloadReceipt(receiptTarget.id, r)}
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                      </Button>
-                      {r.isCurrent && receiptTarget.status !== 'voided' && (isAdmin || !receiptTarget.isLocked) && (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            title="Replace"
-                            onClick={() => {
-                              replaceIdRef.current = r.id;
-                              fileInputRef.current?.click();
-                            }}
-                          >
-                            Replace
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            title="Remove"
-                            className="text-rose-600"
-                            onClick={() => void handleRemoveReceipt(receiptTarget.id, r)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
       </Modal>
 
       {/* Return / Void Reason Modal (Admin) */}
