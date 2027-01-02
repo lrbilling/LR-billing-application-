@@ -250,6 +250,70 @@ export function RoomsPage() {
     return keySlots.filter((s) => s.state === filterMode);
   }, [keySlots, filterMode]);
 
+  // Per-room-type summary matching Front Desk (reacts to focusedNight OR full date range)
+  const activeSummary = useMemo(() => {
+    const days = focusedNight
+      ? rangeDays.filter((d) => d.date === focusedNight)
+      : rangeDays;
+    if (days.length === 0) {
+      return {
+        isSingleDay: Boolean(focusedNight),
+        peakReserved: 0,
+        minBookable: counts.free,
+        byType: [] as Array<{
+          roomType: string;
+          total: number;
+          occupied: number;
+          maintenance: number;
+          reserved: number;
+          bookable: number;
+        }>,
+      };
+    }
+
+    let peakReserved = 0;
+    let minBookable = Infinity;
+    const typeMap = new Map<
+      string,
+      {
+        roomType: string;
+        total: number;
+        occupied: number;
+        maintenance: number;
+        reserved: number;
+        bookable: number;
+      }
+    >();
+
+    for (const day of days) {
+      peakReserved = Math.max(peakReserved, day.reserved);
+      minBookable = Math.min(minBookable, day.available);
+      for (const item of day.byType) {
+        const cur = typeMap.get(item.roomType) ?? {
+          roomType: item.roomType,
+          total: item.total,
+          occupied: 0,
+          maintenance: 0,
+          reserved: 0,
+          bookable: item.total,
+        };
+        cur.total = Math.max(cur.total, item.total);
+        cur.occupied = Math.max(cur.occupied, item.occupied);
+        cur.maintenance = Math.max(cur.maintenance, item.maintenance ?? 0);
+        cur.reserved = Math.max(cur.reserved, item.reserved);
+        cur.bookable = Math.min(cur.bookable, item.available);
+        typeMap.set(item.roomType, cur);
+      }
+    }
+
+    return {
+      isSingleDay: days.length === 1,
+      peakReserved,
+      minBookable: Number.isFinite(minBookable) ? minBookable : counts.free,
+      byType: Array.from(typeMap.values()),
+    };
+  }, [rangeDays, focusedNight, counts.free]);
+
   // Group visible keys by floor in real hotel floor order
   const floorGroups = useMemo(() => {
     const map = new Map<string, KeySlot[]>();
@@ -486,6 +550,9 @@ export function RoomsPage() {
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-slate-600 tabular-nums">
                   {day.free ?? Math.max(0, day.total - day.occupied - (day.maintenance ?? 0))} free · {day.occupied} occ
+                  {day.reserved > 0 ? (
+                    <span className="font-semibold text-amber-800"> · {day.reserved} res</span>
+                  ) : null}
                   {(day.maintenance ?? 0) > 0 ? ` · ${day.maintenance} maint` : ''}
                 </p>
               </button>
@@ -499,7 +566,7 @@ export function RoomsPage() {
         </div>
       )}
 
-      {/* Filter Pills */}
+      {/* Filter Pills + Reserved indicator */}
       <div className="flex flex-wrap items-center gap-2">
         {(
           [
@@ -525,7 +592,79 @@ export function RoomsPage() {
             </button>
           );
         })}
+        {activeSummary.peakReserved > 0 && (
+          <span className="inline-flex min-h-9 items-center rounded-xl border border-amber-300 bg-amber-50 px-3.5 text-sm font-semibold tabular-nums text-amber-900">
+            Reserved {activeSummary.peakReserved}
+          </span>
+        )}
       </div>
+
+      {/* Room-type notifying bar (mirrors Front Desk summary pills) */}
+      {validRange && activeSummary.byType.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+            <span className="font-semibold text-slate-500">
+              {activeSummary.isSingleDay
+                ? `On ${formatDateDDMMYYYY(focusedNight ?? activeStart)}:`
+                : 'Range by room type:'}
+            </span>
+            {activeSummary.byType.map((item) => (
+              <span
+                key={item.roomType}
+                className="rounded-full bg-white px-3 py-1 font-medium tabular-nums ring-1 ring-inset ring-slate-200"
+              >
+                <strong className="text-slate-900">{item.roomType}:</strong>{' '}
+                {item.total} total ·{' '}
+                <span className="text-rose-700">
+                  {activeSummary.isSingleDay ? '' : 'peak '}
+                  {item.occupied} occ
+                </span>
+                {item.maintenance > 0 && (
+                  <>
+                    {' · '}
+                    <span className="text-amber-700">{item.maintenance} maint</span>
+                  </>
+                )}
+                {' · '}
+                <span className={item.reserved > 0 ? 'font-semibold text-amber-800' : 'text-slate-500'}>
+                  {activeSummary.isSingleDay ? '' : 'peak '}
+                  {item.reserved} res
+                </span>
+                {' · '}
+                <span
+                  className={`font-semibold ${
+                    item.bookable === 0 ? 'text-rose-700' : 'text-emerald-700'
+                  }`}
+                >
+                  {activeSummary.isSingleDay ? '' : 'min '}
+                  {item.bookable} bookable
+                </span>
+              </span>
+            ))}
+          </div>
+
+          {(filterMode === 'all' || filterMode === 'free') && activeSummary.peakReserved > 0 && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-950 tabular-nums">
+              <strong>Reservation hold active:</strong>{' '}
+              <strong>
+                {activeSummary.peakReserved} {activeSummary.peakReserved === 1 ? 'room is' : 'rooms are'}
+              </strong>{' '}
+              reserved (
+              {activeSummary.byType
+                .filter((t) => t.reserved > 0)
+                .map((t) => `${t.reserved}× ${t.roomType}`)
+                .join(', ')}
+              ){' '}
+              {activeSummary.isSingleDay
+                ? `on ${formatDateDDMMYYYY(focusedNight ?? activeStart)}`
+                : `during ${formatDateDDMMYYYY(checkInDate)} → ${formatDateDDMMYYYY(checkOutDate)}`}
+              . Reservations are kept as room-type counts until check-in, so all{' '}
+              <strong>{counts.free}</strong> unassigned free key tags are shown below —{' '}
+              <strong>{activeSummary.minBookable}</strong> can be newly booked after keeping those reservations.
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Main 2-Column Area: Dark-wood Key Rack + Detail Panel */}
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
