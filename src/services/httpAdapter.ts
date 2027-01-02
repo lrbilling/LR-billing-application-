@@ -107,8 +107,31 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     try {
-      const errBody = (await res.json()) as { detail?: string };
-      if (errBody.detail) message = errBody.detail;
+      const errBody = (await res.json()) as { detail?: unknown };
+      if (typeof errBody.detail === 'string') {
+        message = errBody.detail;
+      } else if (Array.isArray(errBody.detail) && errBody.detail.length > 0) {
+        const formatted = errBody.detail
+          .map((item) => {
+            if (typeof item === 'string') return item;
+            if (item && typeof item === 'object' && 'msg' in item) {
+              const msg = String((item as { msg?: unknown }).msg ?? '').replace(
+                /^Value error,\s*/i,
+                '',
+              );
+              const loc = Array.isArray((item as { loc?: unknown[] }).loc)
+                ? (item as { loc: unknown[] }).loc.filter((x) => x !== 'body').join(' → ')
+                : '';
+              return loc ? `${loc}: ${msg}` : msg;
+            }
+            return '';
+          })
+          .filter(Boolean)
+          .join(' · ');
+        if (formatted) message = formatted;
+      } else if (errBody.detail && typeof errBody.detail === 'object') {
+        message = JSON.stringify(errBody.detail);
+      }
     } catch {
       // keep default message
     }
