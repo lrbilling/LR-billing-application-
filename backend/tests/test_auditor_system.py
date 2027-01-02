@@ -92,7 +92,7 @@ def test_auditor_system_all_phases(client, staff_client, db_session):
     )
     assert gen_resp.status_code == 201, gen_resp.text
     report = gen_resp.json()
-    assert report["billingCount"] == 3  # b1 (late check-out), b_block (non-bill), and b3 (non-bill)
+    assert report["billingCount"] == 1  # Strictly billing stays only; KVB (non_bill) excluded!
     assert report["lateCheckoutTotal"] == "500.00"
 
     from unittest.mock import patch

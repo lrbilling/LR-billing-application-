@@ -172,7 +172,7 @@ export function AuditReportPanel() {
               </Badge>
             ))}
             <span className="ml-auto text-[11px] text-slate-500">
-              SAC 996311 · Billing stays only (Non-Bill excluded)
+              SAC 996311 · Billing stays only (KVB excluded)
             </span>
           </Card>
 

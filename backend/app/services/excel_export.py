@@ -369,7 +369,7 @@ def generate_bookings_xlsx(
         ("Status Filter", status_filter or "All"),
         ("Search Query", search_query or "—"),
         ("Total Bookings", len(rows)),
-        ("Enquiry", status_counts.get("enquiry", 0)),
+        ("Inquiry", status_counts.get("inquiry", 0)),
         ("Reserved", status_counts.get("reserved", 0)),
         ("Checked-in", status_counts.get("checked_in", 0)),
         ("Checked-out", status_counts.get("checked_out", 0)),

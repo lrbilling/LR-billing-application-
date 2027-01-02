@@ -146,8 +146,10 @@ export function WalkInModal({
   const [loadingRooms, setLoadingRooms] = useState(false);
 
   const [lookingUpGuest, setLookingUpGuest] = useState(false);
+  const [lookingUpGstin, setLookingUpGstin] = useState(false);
   const [returningGuest, setReturningGuest] = useState<Guest | null>(null);
   const lastLookedUpRef = useRef('');
+  const lastLookedUpGstinRef = useRef('');
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -182,6 +184,7 @@ export function WalkInModal({
     setGenderFieldSource(null);
     setReturningGuest(null);
     lastLookedUpRef.current = '';
+    lastLookedUpGstinRef.current = '';
 
     if (checkInReservation) {
       setBookingDate(checkInReservation.bookingDate || today);
@@ -316,6 +319,37 @@ export function WalkInModal({
     const t = window.setTimeout(() => void triggerLookup(guestPhone), 250);
     return () => window.clearTimeout(t);
   }, [open, guestPhone, triggerLookup]);
+
+  // Returning guest lookup by GSTIN
+  const triggerGstinLookup = useCallback(async (raw: string) => {
+    const norm = raw.replace(/\s+/g, '').toUpperCase();
+    if (norm.length < 10 || norm === lastLookedUpGstinRef.current) return;
+    lastLookedUpGstinRef.current = norm;
+    setLookingUpGstin(true);
+    try {
+      const found = await api.lookupGuestByGstin(norm);
+      if (found) {
+        setReturningGuest(found);
+        lastLookedUpRef.current = normalizePhone(found.phone);
+        setGuestPhone(found.phone);
+        setGuestName(found.name);
+        setGuestAddress(found.address ?? '');
+        if (found.gender && found.gender !== 'not_specified') {
+          setGender(found.gender);
+        }
+      }
+    } catch {
+      // non-blocking
+    } finally {
+      setLookingUpGstin(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const t = window.setTimeout(() => void triggerGstinLookup(guestGstin), 300);
+    return () => window.clearTimeout(t);
+  }, [open, guestGstin, triggerGstinLookup]);
 
   const toggleRoom = (roomId: string) => {
     setRoomLimitError(null);
@@ -809,16 +843,27 @@ export function WalkInModal({
           </div>
 
           <div className="space-y-1.5 sm:col-span-2">
-            <label htmlFor="walkin-gstin" className="text-sm font-medium text-slate-700">
-              Customer GST ID (optional)
-            </label>
+            <div className="flex items-center justify-between">
+              <label htmlFor="walkin-gstin" className="text-sm font-medium text-slate-700">
+                Customer GST ID (optional)
+              </label>
+              {lookingUpGstin && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-teal-700">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Searching...
+                </span>
+              )}
+            </div>
             <input
               id="walkin-gstin"
               type="text"
               maxLength={32}
               placeholder="e.g. 33ABCDE1234F1Z5"
               value={guestGstin}
-              onChange={(e) => setGuestGstin(e.target.value.toUpperCase())}
+              onChange={(e) => {
+                const next = e.target.value.toUpperCase();
+                if (next !== guestGstin) lastLookedUpGstinRef.current = '';
+                setGuestGstin(next);
+              }}
               className="block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm uppercase tabular-nums focus:border-teal-600 focus:outline-none"
             />
           </div>
@@ -963,7 +1008,10 @@ export function WalkInModal({
               <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
                 <button
                   type="button"
-                  onClick={() => setBookingType('billing')}
+                  onClick={() => {
+                    setBookingType('billing');
+                    setGuestName((prev) => (prev.trim().toUpperCase() === 'KVB' ? '' : prev));
+                  }}
                   className={`min-h-7 cursor-pointer rounded-md px-3 text-xs font-semibold ${
                     bookingType === 'billing' ? 'bg-teal-700 text-white' : 'text-slate-600'
                   }`}
@@ -972,12 +1020,15 @@ export function WalkInModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setBookingType('non_bill')}
+                  onClick={() => {
+                    setBookingType('non_bill');
+                    setGuestName('KVB');
+                  }}
                   className={`min-h-7 cursor-pointer rounded-md px-3 text-xs font-semibold ${
                     isNc ? 'bg-amber-600 text-white' : 'text-slate-600'
                   }`}
                 >
-                  Non-Bill
+                  KVB
                 </button>
               </div>
             </div>
@@ -990,7 +1041,7 @@ export function WalkInModal({
                   placeholder="Optional internal note for Admin"
                 />
                 <p className="text-[11px] text-amber-800">
-                  Same room rate, extras &amp; total — <strong>GST is set to 0%</strong> and stored separately (Admin only).
+                  KVB — same room rate, extras &amp; total, <strong>GST is set to 0%</strong>, guest name set to <strong>KVB</strong>, and stored separately (Admin only). Never sent to audit or email.
                 </p>
               </>
             )}

@@ -343,7 +343,7 @@ export function BillPage() {
           {isNc && (
             <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900">
               <p className="font-semibold">
-                Non-Bill Booking — GST set to 0%
+                KVB Booking — GST set to 0%
               </p>
               <p className="mt-1 text-amber-800">
                 Room rate, extra charges, discount, total, and payments work normally. Only GST (CGST/SGST) is set to ₹0.00, and this record is stored separately for Admin.
@@ -581,7 +581,7 @@ export function BillPage() {
               <label htmlFor="bill-tax-rate" className="block text-xs font-medium text-slate-700">
                 GST Rate (%) —{' '}
                 <span className="font-normal text-slate-500">
-                  {isNc ? 'locked at 0% for Non-Bill' : 'included in price'}
+                  {isNc ? 'locked at 0% for KVB' : 'included in price'}
                 </span>
               </label>
               <div className={`flex flex-wrap gap-1.5 ${isNc ? 'pointer-events-none opacity-50' : ''}`}>

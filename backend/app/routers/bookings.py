@@ -479,7 +479,7 @@ _GENDER_LABELS = {
     "not_specified": "Not specified",
 }
 _STATUS_LABELS = {
-    "enquiry": "Enquiry",
+    "inquiry": "Inquiry",
     "reserved": "Reserved",
     "checked_in": "Checked-in",
     "checked_out": "Checked-out",
@@ -524,15 +524,15 @@ def export_bookings_excel(
     for bk in bookings:
         is_res = bk.booking_mode == "reservation"
         net_adv_paise = booking_net_advance_paise(bk)
-        is_enquiry = is_res and bk.status == "reserved" and net_adv_paise <= 0
-        display_status_key = "enquiry" if is_enquiry else bk.status
+        is_inquiry = is_res and bk.status == "reserved" and net_adv_paise <= 0
+        display_status_key = "inquiry" if is_inquiry else bk.status
 
         if clean_status:
-            if clean_status == "enquiry" and not is_enquiry:
+            if clean_status in ("inquiry", "enquiry") and not is_inquiry:
                 continue
-            if clean_status == "reserved" and (bk.status != "reserved" or is_enquiry):
+            if clean_status == "reserved" and (bk.status != "reserved" or is_inquiry):
                 continue
-            if clean_status not in ("enquiry", "reserved") and bk.status != clean_status:
+            if clean_status not in ("inquiry", "enquiry", "reserved") and bk.status != clean_status:
                 continue
 
         if from_date or to_date:

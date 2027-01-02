@@ -297,6 +297,11 @@ export const httpAdapter: ApiService = {
     return request<Guest | null>(`/api/guests/lookup?${params.toString()}`);
   },
 
+  async lookupGuestByGstin(gstin: string): Promise<Guest | null> {
+    const params = new URLSearchParams({ gstin });
+    return request<Guest | null>(`/api/guests/lookup-gstin?${params.toString()}`);
+  },
+
   async getGuests(query?: string): Promise<Guest[]> {
     const suffix = query && query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
     return request<Guest[]>(`/api/guests${suffix}`);

@@ -549,6 +549,15 @@ export const mockAdapter: ApiService = {
     return db.guests.find((g) => candidateSet.has(g.phone.replace(/\D/g, ''))) ?? null;
   },
 
+  async lookupGuestByGstin(gstin: string): Promise<Guest | null> {
+    await delay(60);
+    requireAuth();
+    const norm = gstin.replace(/\s+/g, '').toUpperCase();
+    if (norm.length < 10) return null;
+    const db = loadDb();
+    return db.guests.find((g) => (g.gstin ?? '').toUpperCase() === norm) ?? null;
+  },
+
   async getGuests(query?: string): Promise<Guest[]> {
     await delay(70);
     requireAuth();

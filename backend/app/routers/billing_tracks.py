@@ -190,47 +190,30 @@ def send_combined_report_email(
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
     """
-    Sends ONE email containing BOTH Billing and Non-Billing Excel files strictly to
-    `REPORT_EMAIL_TO` in backend/.env. Accessible to Staff (Receptionist) and Admin.
-    Staff callers NEVER receive Non-Billing data, rows, or counts in the response.
+    Sends ONLY Billing Excel records strictly to `REPORT_EMAIL_TO` in backend/.env.
+    KVB (Non-Bill) data is NEVER attached, queried, or disclosed in email reports.
     """
     _validate_range(startDate, endDate, required=True)
     assert startDate is not None and endDate is not None
     recipient = _resolve_report_recipient()
 
     billing_data = query_track_records(db, "billing", start_date=startDate, end_date=endDate)
-    non_bill_data = query_track_records(db, "non_bill", start_date=startDate, end_date=endDate)
-
-    has_billing = billing_data["count"] > 0
-    has_non_bill = non_bill_data["count"] > 0
-
-    if not has_billing and not has_non_bill:
+    if billing_data["count"] == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No Billing or Non-Billing records found for this date range.",
+            detail="No Billing records found for this date range.",
         )
 
-    attachments: list[tuple[str, bytes]] = []
-    notes: list[str] = []
     range_iso = f"{startDate.isoformat()}_to_{endDate.isoformat()}"
-
-    if has_billing:
-        attachments.append((f"billing-{range_iso}.xlsx", generate_track_xlsx(billing_data)))
-    else:
-        notes.append("Note: No Billing records were found for this period.")
-
-    if has_non_bill:
-        attachments.append((f"non-billing-{range_iso}.xlsx", generate_track_xlsx(non_bill_data)))
-    else:
-        notes.append("Note: No Non-Billing records were found for this period.")
-
+    attachments: list[tuple[str, bytes]] = [
+        (f"billing-{range_iso}.xlsx", generate_track_xlsx(billing_data))
+    ]
     range_str = _format_range(startDate, endDate)
-    subject = f"Billing & Non-Billing Report | {range_str}"
+    subject = f"Billing Report | {range_str}"
     body = _professional_body(
-        report_label="Billing and Non-Billing Excel reports",
+        report_label="Billing Excel report",
         range_str=range_str,
         sender=current_user,
-        extra_note=" ".join(notes) if notes else None,
     )
 
     try:
@@ -256,14 +239,14 @@ def send_combined_report_email(
     write_audit_log(
         db,
         actor=current_user,
-        action="combined_report.emailed_to_admin",
-        entity_type="combined_report",
+        action="billing.emailed_to_admin",
+        entity_type="billing",
         entity_id=None,
         details={
+            "track": "billing",
             "startDate": startDate.isoformat(),
             "endDate": endDate.isoformat(),
-            "includedBilling": has_billing,
-            "includedNonBill": has_non_bill,
+            "count": billing_data["count"],
             "recipients": res["recipients"],
         },
     )
@@ -272,25 +255,22 @@ def send_combined_report_email(
         db,
         kind="report_emailed",
         icon="mail",
-        message=f"Report emailed ({range_str})",
+        message=f"Billing report emailed ({range_str})",
         severity="success",
         link_url="/reports",
         is_admin_only=False,
         actor_user_id=current_user.id,
     )
 
-    # Never expose Non-Billing existence or counts to Staff!
     if current_user.role == "admin":
         return {
             "ok": True,
-            "message": f"Report emailed to {', '.join(res['recipients'])}.",
-            "includedBilling": has_billing,
-            "includedNonBill": has_non_bill,
-            "note": " ".join(notes) if notes else None,
+            "message": f"Billing report emailed to {', '.join(res['recipients'])}.",
+            "includedBilling": True,
         }
     return {
         "ok": True,
-        "message": "Report emailed to Admin successfully.",
+        "message": "Billing report emailed to Admin successfully.",
     }
 
 
@@ -435,9 +415,9 @@ def email_billing_records(
 def email_non_billing_records(
     startDate: Optional[date] = Query(default=None),
     endDate: Optional[date] = Query(default=None),
-    admin: User = Depends(require_admin),
-    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
 ) -> dict[str, object]:
-    return _send_track_email(
-        db=db, admin=admin, track="non_bill", start_date=startDate, end_date=endDate
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="KVB (Non-Bill) data cannot be emailed or sent to audit.",
     )

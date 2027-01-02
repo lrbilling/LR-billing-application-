@@ -65,11 +65,11 @@ export function BillingTracksPanel({ track }: { track: TrackKind }) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${isNonBill ? 'non-billing' : 'billing'}-${startDate}_to_${endDate}.xlsx`;
+      a.download = `${isNonBill ? 'kvb' : 'billing'}-${startDate}_to_${endDate}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
       showToast(
-        `Downloaded ${isNonBill ? 'Non-Bill (GST 0%)' : 'Billing'} Excel.`,
+        `Downloaded ${isNonBill ? 'KVB (GST 0%)' : 'Billing'} Excel.`,
         'success',
       );
     } catch (err) {
@@ -131,7 +131,7 @@ export function BillingTracksPanel({ track }: { track: TrackKind }) {
             <div className="flex flex-wrap items-center gap-2">
               <ShieldCheck className={`h-4 w-4 ${isNonBill ? 'text-amber-700' : 'text-teal-700'}`} />
               <h2 className="text-base font-bold text-slate-900">
-                {isNonBill ? 'Non-Bill Records (GST 0%)' : 'Billing Records (With GST)'}
+                {isNonBill ? 'KVB Records (GST 0%)' : 'Billing Records (With GST)'}
               </h2>
               <Badge tone={isNonBill ? 'amber' : 'teal'}>Admin Only</Badge>
             </div>
@@ -159,16 +159,18 @@ export function BillingTracksPanel({ track }: { track: TrackKind }) {
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Excel
             </Button>
-            <Button
-              size="sm"
-              disabled={sending || !startDate || !endDate || endDate < startDate || !data || data.count === 0}
-              isLoading={sending}
-              onClick={() => void handleSendEmail()}
-              className="min-h-10"
-            >
-              {!sending && <Mail className="h-3.5 w-3.5" />}
-              {sending ? 'Sending...' : 'Send Email'}
-            </Button>
+            {!isNonBill && (
+              <Button
+                size="sm"
+                disabled={sending || !startDate || !endDate || endDate < startDate || !data || data.count === 0}
+                isLoading={sending}
+                onClick={() => void handleSendEmail()}
+                className="min-h-10"
+              >
+                {!sending && <Mail className="h-3.5 w-3.5" />}
+                {sending ? 'Sending...' : 'Send Email'}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -195,7 +197,7 @@ export function BillingTracksPanel({ track }: { track: TrackKind }) {
         <Card className="p-8">
           <EmptyState
             icon={ShieldCheck}
-            title={`No ${isNonBill ? 'Non-Bill' : 'Billing'} records in this date range`}
+            title={`No ${isNonBill ? 'KVB' : 'Billing'} records in this date range`}
             description="Try expanding the date range or create a booking in this category."
           />
         </Card>

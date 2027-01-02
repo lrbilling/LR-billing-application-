@@ -961,7 +961,7 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
               <div className="space-y-1.5 rounded-xl border border-teal-200 bg-teal-50/40 p-3.5 text-xs tabular-nums">
                 <div className="flex items-center justify-between font-bold text-slate-900">
                   <span>Updated Stay Preview</span>
-                  {isNonBill && <Badge tone="amber">Non-Bill · GST 0%</Badge>}
+                  {isNonBill && <Badge tone="amber">KVB · GST 0%</Badge>}
                 </div>
                 <div className="flex justify-between text-slate-700">
                   <span>Extra nights added</span>
@@ -1105,7 +1105,7 @@ export function CheckOutModal({ booking, onClose, onCheckedOut }: CheckOutModalP
                   <ReceiptText className="h-4 w-4 text-teal-700" />
                   <span>Bill Summary &amp; Payment</span>
                 </div>
-                {isNonBill && <Badge tone="amber">Non-Bill · GST 0%</Badge>}
+                {isNonBill && <Badge tone="amber">KVB · GST 0%</Badge>}
               </div>
 
               {loadingBill ? (

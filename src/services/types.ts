@@ -71,6 +71,7 @@ export interface ApiService {
 
   // Guests
   lookupGuestByPhone(phone: string): Promise<Guest | null>;
+  lookupGuestByGstin(gstin: string): Promise<Guest | null>;
   getGuests(query?: string): Promise<Guest[]>;
 
   // Availability Calendar & Range

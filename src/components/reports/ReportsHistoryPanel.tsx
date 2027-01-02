@@ -96,7 +96,7 @@ export function ReportsHistoryPanel() {
             <EmptyState
               icon={History}
               title="No reports emailed yet"
-              description="Whenever you email Billing or Non-Bill data for a date range to yourself, it will be logged here so you know which dates you already collected."
+              description="Whenever you email Billing data for a date range, it will be logged here so you know which dates you already collected."
             />
           </div>
         ) : (
@@ -122,7 +122,7 @@ export function ReportsHistoryPanel() {
                     <tr key={log.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
                         <Badge tone={isNonBill ? 'amber' : 'teal'}>
-                          {isNonBill ? 'Non-Bill (GST 0%)' : 'Billing'}
+                          {isNonBill ? 'KVB (GST 0%)' : 'Billing'}
                         </Badge>
                       </td>
                       <td className="px-4 py-3 font-medium tabular-nums text-slate-900">

@@ -22,6 +22,7 @@ def build_report(db: Session, start_date: date, end_date: date) -> ReportResultO
                 joinedload(Bill.booking).joinedload(Booking.payments),
             )
             .where(
+                Booking.booking_type == "billing",
                 Booking.status.notin_(["cancelled", "no_show"]),
                 Booking.check_out_date >= start_date,
                 Booking.check_in_date <= end_date,

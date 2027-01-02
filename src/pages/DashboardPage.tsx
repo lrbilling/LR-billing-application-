@@ -37,7 +37,7 @@ function bookingStatusBadge(booking: Booking) {
     booking.bookingMode === 'reservation' &&
     booking.netAdvance <= 0
   ) {
-    return <Badge tone="teal">Enquiry</Badge>;
+    return <Badge tone="teal">Inquiry</Badge>;
   }
   switch (booking.status) {
     case 'checked_in':

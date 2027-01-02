@@ -120,23 +120,10 @@ def classify_stays_for_audit(
     excluded_nc: list[Booking] = []
 
     for bk in bookings:
-        bill = bk.bill
-        has_bill_amount = bool(
-            bill is not None
-            and (
-                bill.total_paise > 0
-                or bill.extra_charges_paise > 0
-                or bill.amount_received_paise > 0
-            )
-        )
-        has_advance = booking_net_advance_paise(bk) > 0
-        is_true_zero_nc = (
-            bk.booking_type == "non_chargeable" and not has_bill_amount and not has_advance
-        )
-        if is_true_zero_nc:
-            excluded_nc.append(bk)
-        else:
-            billing_stays.append(bk)
+        # Strictly exclude ALL Non-Bill / KVB stays from audit reports and emails.
+        if (bk.booking_type or "").strip().lower() in ("non_bill", "non_chargeable"):
+            continue
+        billing_stays.append(bk)
 
     return billing_stays, excluded_nc
 

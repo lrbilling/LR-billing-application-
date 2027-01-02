@@ -93,21 +93,64 @@ def test_bookings_export_excel_filters_and_sheets(client: TestClient) -> None:
     assert summary["Total Bookings"] == 1
     assert summary["Checked-in"] == 1
 
-    # Export with status=enquiry matches unpaid reservation only
-    enq_res = client.get("/api/bookings/export?status=enquiry")
-    assert enq_res.status_code == 200, enq_res.text
-    enq_wb = load_workbook(BytesIO(enq_res.content))
-    enq_ws = enq_wb["Bookings"]
-    assert enq_ws.max_row == 3  # header + Export Bob + TOTAL
-    enq_headers = [enq_ws.cell(row=1, column=c).value for c in range(1, enq_ws.max_column + 1)]
-    assert enq_ws.cell(row=2, column=enq_headers.index("Guest Name") + 1).value == "Export Bob"
-    assert enq_ws.cell(row=2, column=enq_headers.index("Status") + 1).value == "Enquiry"
-    enq_summary = {
-        enq_wb["Summary"].cell(row=r, column=1).value: enq_wb["Summary"].cell(row=r, column=2).value
-        for r in range(2, enq_wb["Summary"].max_row + 1)
+    # Export with status=inquiry matches unpaid reservation only
+    inq_res = client.get("/api/bookings/export?status=inquiry")
+    assert inq_res.status_code == 200, inq_res.text
+    inq_wb = load_workbook(BytesIO(inq_res.content))
+    inq_ws = inq_wb["Bookings"]
+    assert inq_ws.max_row == 3  # header + Export Bob + TOTAL
+    inq_headers = [inq_ws.cell(row=1, column=c).value for c in range(1, inq_ws.max_column + 1)]
+    assert inq_ws.cell(row=2, column=inq_headers.index("Guest Name") + 1).value == "Export Bob"
+    assert inq_ws.cell(row=2, column=inq_headers.index("Status") + 1).value == "Inquiry"
+    inq_summary = {
+        inq_wb["Summary"].cell(row=r, column=1).value: inq_wb["Summary"].cell(row=r, column=2).value
+        for r in range(2, inq_wb["Summary"].max_row + 1)
     }
-    assert enq_summary["Enquiry"] == 1
-    assert enq_summary["Reserved"] == 0
+    assert inq_summary["Inquiry"] == 1
+    assert inq_summary["Reserved"] == 0
+
+
+def test_lookup_guest_by_gstin(client: TestClient) -> None:
+    room = client.post(
+        "/api/rooms",
+        json={"number": "420", "type": "2 Bedroom", "pricePerNight": "2000"},
+    ).json()
+    today = date.today()
+    created = client.post(
+        "/api/bookings",
+        json={
+            "guestName": "GST Corp",
+            "guestPhone": "9876504201",
+            "guestAddress": "100 Mount Road, Chennai",
+            "guestGstin": "33abcde1234f1z5",
+            "gender": "male",
+            "roomId": room["id"],
+            "checkInDate": today.isoformat(),
+            "checkOutDate": (today + timedelta(days=1)).isoformat(),
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    # Case-insensitive lookup by GSTIN returns saved customer details
+    found = client.get("/api/guests/lookup-gstin?gstin=33abcde1234f1z5")
+    assert found.status_code == 200, found.text
+    g = found.json()
+    assert g is not None
+    assert g["name"] == "GST Corp"
+    assert g["phone"] == "+919876504201"
+    assert g["address"] == "100 Mount Road, Chennai"
+    assert g["gstin"] == "33ABCDE1234F1Z5"
+    assert g["gender"] == "male"
+
+    # Partial search by GSTIN via /api/guests?q=
+    searched = client.get("/api/guests?q=33ABCDE")
+    assert searched.status_code == 200
+    assert any(item["name"] == "GST Corp" for item in searched.json())
+
+    # Unknown GSTIN returns null
+    missing = client.get("/api/guests/lookup-gstin?gstin=99ZZZZZ9999Z1Z9")
+    assert missing.status_code == 200
+    assert missing.json() is None
 
 
 def test_delete_booking_only_cancelled_or_no_show_and_admin_only(

@@ -43,13 +43,13 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorBanner } from '../components/ui/ErrorBanner';
 import { Modal } from '../components/ui/Modal';
 
-function isEnquiryBooking(b: Booking): boolean {
+function isInquiryBooking(b: Booking): boolean {
   return b.status === 'reserved' && b.bookingMode === 'reservation' && b.netAdvance <= 0;
 }
 
-function statusBadge(status: BookingStatus, isEnquiry = false) {
-  if (isEnquiry) {
-    return <Badge tone="teal">Enquiry</Badge>;
+function statusBadge(status: BookingStatus, isInquiry = false) {
+  if (isInquiry) {
+    return <Badge tone="teal">Inquiry</Badge>;
   }
   switch (status) {
     case 'reserved':
@@ -78,7 +78,7 @@ export function BookingsPage() {
 
   const todayIST = getTodayIST();
   const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'enquiry' | BookingStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'inquiry' | BookingStatus>('all');
   const [fromDate, setFromDate] = useState(() => searchParams.get('from') ?? searchParams.get('date') ?? '');
   const [toDate, setToDate] = useState(() => searchParams.get('to') ?? searchParams.get('date') ?? '');
   const [windowDays, setWindowDays] = useState<number | null>(15);
@@ -161,7 +161,7 @@ export function BookingsPage() {
   );
 
   const matchesDateForTab = useCallback(
-    (b: Booking, tab: 'all' | 'enquiry' | BookingStatus) => {
+    (b: Booking, tab: 'all' | 'inquiry' | BookingStatus) => {
       if (hasCustomRange) {
         if (tab === 'checked_in') {
           if (fromDate && b.checkInDate < fromDate) return false;
@@ -184,10 +184,10 @@ export function BookingsPage() {
   const hiddenOlderCount = useMemo(() => {
     if (hasCustomRange || search.trim() || cutoffDate === null) return 0;
     return bookings.filter((b) => {
-      if (statusFilter === 'enquiry') {
-        if (!isEnquiryBooking(b)) return false;
+      if (statusFilter === 'inquiry') {
+        if (!isInquiryBooking(b)) return false;
       } else if (statusFilter === 'reserved') {
-        if (b.status !== 'reserved' || isEnquiryBooking(b)) return false;
+        if (b.status !== 'reserved' || isInquiryBooking(b)) return false;
       } else if (statusFilter !== 'all' && b.status !== statusFilter) {
         return false;
       }
@@ -199,9 +199,9 @@ export function BookingsPage() {
   const counts = useMemo(
     () => ({
       all: bookings.filter((b) => matchesDateForTab(b, 'all')).length,
-      enquiry: bookings.filter((b) => isEnquiryBooking(b) && matchesDateForTab(b, 'enquiry')).length,
+      inquiry: bookings.filter((b) => isInquiryBooking(b) && matchesDateForTab(b, 'inquiry')).length,
       reserved: bookings.filter(
-        (b) => b.status === 'reserved' && !isEnquiryBooking(b) && matchesDateForTab(b, 'reserved'),
+        (b) => b.status === 'reserved' && !isInquiryBooking(b) && matchesDateForTab(b, 'reserved'),
       ).length,
       checked_in: bookings.filter((b) => b.status === 'checked_in' && matchesDateForTab(b, 'checked_in')).length,
       checked_out: bookings.filter((b) => b.status === 'checked_out' && matchesDateForTab(b, 'checked_out')).length,
@@ -214,10 +214,10 @@ export function BookingsPage() {
   const filteredBookings = useMemo(() => {
     const q = search.trim().toLowerCase();
     return bookings.filter((b) => {
-      if (statusFilter === 'enquiry') {
-        if (!isEnquiryBooking(b)) return false;
+      if (statusFilter === 'inquiry') {
+        if (!isInquiryBooking(b)) return false;
       } else if (statusFilter === 'reserved') {
-        if (b.status !== 'reserved' || isEnquiryBooking(b)) return false;
+        if (b.status !== 'reserved' || isInquiryBooking(b)) return false;
       } else if (statusFilter !== 'all' && b.status !== statusFilter) {
         return false;
       }
@@ -467,7 +467,7 @@ export function BookingsPage() {
           <div className="flex flex-wrap items-center gap-1.5">
             {([
               { key: 'all', label: `All (${counts.all})` },
-              { key: 'enquiry', label: `Enquiry (${counts.enquiry})` },
+              { key: 'inquiry', label: `Inquiry (${counts.inquiry})` },
               { key: 'reserved', label: `Reserved (${counts.reserved})` },
               { key: 'checked_in', label: `Checked-in (${counts.checked_in})` },
               { key: 'checked_out', label: `Checked-out (${counts.checked_out})` },
@@ -536,9 +536,9 @@ export function BookingsPage() {
                         <td className="px-4 py-3.5">
                           <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
                             <span className="hover:text-teal-700 hover:underline">{bk.guestName}</span>
-                            {isRes && <Badge tone="blue">Reservation</Badge>}
+                            {isRes && !isInquiryBooking(bk) && <Badge tone="blue">Reservation</Badge>}
                             {(bk.bookingType === 'non_bill' || bk.bookingType === 'non_chargeable') && (
-                              <Badge tone="amber">Non-Bill (GST 0%)</Badge>
+                              <Badge tone="amber">KVB (GST 0%)</Badge>
                             )}
                           </div>
                           <div className="mt-0.5 text-xs tabular-nums text-slate-500">
@@ -569,7 +569,7 @@ export function BookingsPage() {
                           </div>
                         </td>
 
-                        <td className="px-4 py-3.5">{statusBadge(bk.status, isEnquiryBooking(bk))}</td>
+                        <td className="px-4 py-3.5">{statusBadge(bk.status, isInquiryBooking(bk))}</td>
 
                         <td className="px-4 py-3.5 text-right text-xs tabular-nums">
                           {bill && bk.status === 'checked_out' ? (
@@ -998,12 +998,14 @@ export function BookingsPage() {
           return (
             <div className="space-y-4 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                {statusBadge(detailTarget.status, isEnquiryBooking(detailTarget))}
-                <Badge tone={isRes ? 'blue' : 'teal'}>
-                  {isRes ? 'Reservation' : 'Walk-in'}
-                </Badge>
+                {statusBadge(detailTarget.status, isInquiryBooking(detailTarget))}
+                {!(isRes && isInquiryBooking(detailTarget)) && (
+                  <Badge tone={isRes ? 'blue' : 'teal'}>
+                    {isRes ? 'Reservation' : 'Walk-in'}
+                  </Badge>
+                )}
                 <Badge tone={isNonBill ? 'amber' : 'slate'}>
-                  {isNonBill ? 'Non-Bill (GST 0%)' : 'Billing'}
+                  {isNonBill ? 'KVB (GST 0%)' : 'Billing'}
                 </Badge>
               </div>
 

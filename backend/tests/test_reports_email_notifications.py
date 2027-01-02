@@ -125,7 +125,7 @@ def test_combined_and_track_emails_privacy_and_formatting(
         == 400
     )
 
-    # Staff sends combined email -> strictly to REPORT_EMAIL_TO, ignores recipient override, leaks NO Non-Bill metadata
+    # Staff sends email report -> strictly Billing ONLY to REPORT_EMAIL_TO; NEVER attaches KVB / non-bill!
     with patch("app.routers.billing_tracks.send_email", side_effect=fake_send_email):
         resp = staff_client.post(
             f"/api/reports/send-combined-email?startDate={today.isoformat()}&endDate={tomorrow.isoformat()}&recipient=hacker@evil.com"
@@ -136,15 +136,15 @@ def test_combined_and_track_emails_privacy_and_formatting(
     assert len(captured) == 1
     sent = captured[0]
     assert sent["recipient"] == "admin-test@example.com"
-    assert sent["subject"] == f"Billing & Non-Billing Report | {today.strftime('%d/%m/%Y')} to {tomorrow.strftime('%d/%m/%Y')}"
+    assert sent["subject"] == f"Billing Report | {today.strftime('%d/%m/%Y')} to {tomorrow.strftime('%d/%m/%Y')}"
     assert "Please find attached" in sent["body"]
     assert "IST" in sent["body"]
     assert "₹" not in sent["body"]
     assert "2000" not in sent["body"]
-    assert len(sent["attachments"]) == 2
+    assert len(sent["attachments"]) == 1
     filenames = {name for name, _ in sent["attachments"]}
     assert any(n.startswith("billing-") for n in filenames)
-    assert any(n.startswith("non-billing-") for n in filenames)
+    assert not any("non-billing" in n for n in filenames)
 
     # Failed email logs a notification and returns HTTP error
     def fail_send_email(**_kwargs):
@@ -156,16 +156,11 @@ def test_combined_and_track_emails_privacy_and_formatting(
         )
     assert fail_resp.status_code == 502
 
-    # Admin single-track email sends only 1 attachment with NO rupee amounts
-    captured.clear()
-    with patch("app.routers.billing_tracks.send_email", side_effect=fake_send_email):
-        nb_email_resp = client.post(
-            f"/api/admin/non-billing-records/send-email?startDate={today.isoformat()}&endDate={tomorrow.isoformat()}"
-        )
-    assert nb_email_resp.status_code == 200, nb_email_resp.text
-    assert captured[0]["subject"] == f"Non-Billing Report | {today.strftime('%d/%m/%Y')} to {tomorrow.strftime('%d/%m/%Y')}"
-    assert "₹" not in captured[0]["body"]
-    assert len(captured[0]["attachments"]) == 1
+    # KVB (non-billing) data can NEVER be sent via email or to audit (403)
+    nb_email_resp = client.post(
+        f"/api/admin/non-billing-records/send-email?startDate={today.isoformat()}&endDate={tomorrow.isoformat()}"
+    )
+    assert nb_email_resp.status_code == 403
 
 
 def test_combined_email_with_only_billing_sends_and_notes_empty_non_bill(
@@ -200,8 +195,9 @@ def test_combined_email_with_only_billing_sends_and_notes_empty_non_bill(
         )
     assert r.status_code == 200
     assert r.json()["includedBilling"] is True
-    assert r.json()["includedNonBill"] is False
-    assert "No Non-Billing records" in captured[0]["body"]
+    assert "includedNonBill" not in r.json()
+    assert "Non-Billing" not in captured[0]["body"]
+    assert "KVB" not in captured[0]["body"]
     assert len(captured[0]["attachments"]) == 1
 
 

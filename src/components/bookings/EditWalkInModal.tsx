@@ -333,7 +333,7 @@ export function EditWalkInModal({ booking, onClose, onSaved }: EditWalkInModalPr
               className="block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-teal-600 focus:outline-none"
             >
               <option value="billing">Billing (GST applicable)</option>
-              <option value="non_bill">Non-Bill (Free · GST 0%)</option>
+              <option value="non_bill">KVB (GST 0%)</option>
             </select>
           </div>
           <label className="flex cursor-pointer items-center gap-2 self-end rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-800">
@@ -349,7 +349,7 @@ export function EditWalkInModal({ booking, onClose, onSaved }: EditWalkInModalPr
 
         {isNb && (
           <Input
-            label="Non-Bill Reason (optional)"
+            label="KVB Note / Reason (optional)"
             value={nonChargeableReason}
             onChange={(e) => setNonChargeableReason(e.target.value)}
           />
