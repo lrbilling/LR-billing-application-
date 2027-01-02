@@ -1226,6 +1226,28 @@ export const mockAdapter: ApiService = {
     return booking;
   },
 
+  async deleteBooking(bookingId: string): Promise<void> {
+    await delay(100);
+    requireAuth();
+    const db = loadDb();
+    const idx = db.bookings.findIndex((b) => b.id === bookingId);
+    if (idx === -1) throw new ApiError('Booking not found.', 404);
+    const bk = db.bookings[idx];
+    if (bk.status !== 'cancelled' && bk.status !== 'no_show') {
+      throw new ApiError(
+        'Only cancelled or no-show bookings can be permanently deleted. Please cancel first.',
+        405,
+      );
+    }
+    db.bookings.splice(idx, 1);
+    db.bills = db.bills.filter((bill) => bill.bookingId !== bookingId);
+    saveDb(db);
+  },
+
+  async exportBookingsExcel(): Promise<void> {
+    throw new ApiError('Excel export requires the live FastAPI backend.', 400);
+  },
+
   async getBills(): Promise<Bill[]> {
     await delay(80);
     requireAuth();

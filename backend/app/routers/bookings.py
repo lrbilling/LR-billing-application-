@@ -7,12 +7,13 @@ from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.database import get_db
 from app.deps import get_current_user, require_admin
 from app.models import Bill, BillExtraCharge, Booking, BookingPayment, BookingRoom, Guest, ReservationRoomType, Room, StayExtension, User
-from app.routers.bills import serialize_bill
+from app.routers.bills import build_room_stay_history, serialize_bill
+from app.services.excel_export import generate_bookings_xlsx
 from app.schemas import (
     BookingMutationOut,
     BookingOut,
@@ -469,6 +470,193 @@ def list_bookings(
         .all()
     )
     return [_to_booking_out(b) for b in bookings]
+
+
+_GENDER_LABELS = {
+    "male": "Male",
+    "female": "Female",
+    "other": "Other",
+    "not_specified": "Not specified",
+}
+_STATUS_LABELS = {
+    "reserved": "Reserved",
+    "checked_in": "Checked-in",
+    "checked_out": "Checked-out",
+    "cancelled": "Cancelled",
+    "no_show": "No-show",
+}
+
+
+@router.get("/api/bookings/export")
+def export_bookings_excel(
+    from_date: Optional[date] = Query(default=None, alias="fromDate"),
+    to_date: Optional[date] = Query(default=None, alias="toDate"),
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    q: Optional[str] = Query(default=None),
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    if from_date and to_date and to_date < from_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="To Date cannot be before From Date.",
+        )
+
+    bookings = (
+        db.execute(
+            select(Booking)
+            .options(*_booking_load_options(), selectinload(Booking.stay_extensions))
+            .order_by(Booking.check_in_date.desc(), Booking.created_at.desc())
+        )
+        .unique()
+        .scalars()
+        .all()
+    )
+
+    clean_status = (status_filter or "").strip().lower()
+    if clean_status == "all":
+        clean_status = ""
+    query_str = (q or "").strip().lower()
+    query_digits = phone_digits_only(query_str)
+
+    export_rows: list[dict[str, object]] = []
+    for bk in bookings:
+        if clean_status and bk.status != clean_status:
+            continue
+
+        if from_date or to_date:
+            if clean_status == "checked_in":
+                if from_date and bk.check_in_date < from_date:
+                    continue
+                if to_date and bk.check_in_date > to_date:
+                    continue
+            else:
+                if from_date and bk.check_out_date < from_date:
+                    continue
+                if to_date and bk.check_in_date > to_date:
+                    continue
+
+        bill = bk.bill
+        invoice_no = bill.invoice_number if bill else ""
+        room_label = booking_room_numbers_label(bk)
+        room_type_label = booking_room_type_label(bk)
+
+        if query_str:
+            phone_digits = phone_digits_only(bk.guest.phone)
+            matched = (
+                query_str in bk.guest.name.lower()
+                or query_str in bk.guest.phone.lower()
+                or (len(query_digits) >= 3 and query_digits in phone_digits)
+                or query_str in bk.booking_code.lower()
+                or query_str in room_label.lower()
+                or query_str in room_type_label.lower()
+                or query_str in invoice_no.lower()
+            )
+            if not matched:
+                continue
+
+        history = build_room_stay_history(bk)
+        if history:
+            rooms_display = ", ".join(
+                f"{seg.room_number} ({seg.check_in_date.strftime('%d/%m/%Y')} - {seg.check_out_date.strftime('%d/%m/%Y')})"
+                for seg in history
+            )
+        else:
+            rooms_display = room_label
+
+        is_res = bk.booking_mode == "reservation"
+        is_nb = is_non_bill_type(bk.booking_type)
+        adv_paise = booking_total_advance_paise(bk)
+        ref_paise = booking_total_refund_paise(bk)
+        net_adv_paise = booking_net_advance_paise(bk)
+
+        if bill and bk.status == "checked_out":
+            total_dec = paise_to_rupees(bill.total_paise)
+            bal_dec = paise_to_rupees(bill.balance_paise)
+            pay_status = bill.payment_status.capitalize()
+        elif is_res:
+            total_dec = paise_to_rupees(bk.agreed_total_paise) if bk.agreed_total_paise is not None else Decimal("0.00")
+            bal_dec = (
+                paise_to_rupees(max(0, bk.agreed_total_paise - net_adv_paise))
+                if bk.agreed_total_paise is not None
+                else Decimal("0.00")
+            )
+            pay_status = "Paid" if bal_dec == 0 and total_dec > 0 else ("Pending" if total_dec > 0 else "—")
+        else:
+            total_dec = (
+                paise_to_rupees(bill.total_paise)
+                if bill
+                else (paise_to_rupees(bk.agreed_total_paise) if bk.agreed_total_paise is not None else Decimal("0.00"))
+            )
+            bal_dec = (
+                paise_to_rupees(bill.balance_paise)
+                if bill
+                else paise_to_rupees(max(0, (bk.agreed_total_paise or 0) - net_adv_paise))
+            )
+            pay_status = bill.payment_status.capitalize() if bill else "—"
+
+        source_display = (
+            f"Other: {bk.booked_through_other}"
+            if bk.booked_through == "Other" and bk.booked_through_other
+            else bk.booked_through
+        )
+        assigned = booking_assigned_rooms(bk)
+        export_rows.append(
+            {
+                "booking_code": bk.booking_code,
+                "invoice_number": invoice_no,
+                "booking_date": bk.booking_date,
+                "mode_label": "Reservation" if is_res else "Walk-in",
+                "type_label": "Non-Bill (GST 0%)" if is_nb else "Billing",
+                "guest_name": bk.guest.name,
+                "guest_phone": bk.guest.phone,
+                "gender_label": _GENDER_LABELS.get(bk.gender, "Not specified"),
+                "guest_address": bk.guest.address or "",
+                "guest_gstin": bk.guest_gstin or bk.guest.gstin or "",
+                "num_persons": bk.num_persons,
+                "source_label": source_display,
+                "rooms_label": rooms_display,
+                "room_type": room_type_label,
+                "num_rooms": max(1, len(assigned) or bk.num_rooms),
+                "check_in_date": bk.check_in_date,
+                "check_in_time": bk.check_in_time or "",
+                "check_out_date": bk.check_out_date,
+                "check_out_time": bk.check_out_time or "",
+                "nights": max(1, (bk.check_out_date - bk.check_in_date).days),
+                "status_key": bk.status,
+                "status_label": _STATUS_LABELS.get(bk.status, bk.status),
+                "total_amount": total_dec,
+                "advance_total": paise_to_rupees(adv_paise),
+                "refund_total": paise_to_rupees(ref_paise),
+                "net_advance": paise_to_rupees(net_adv_paise),
+                "balance": bal_dec,
+                "payment_status": pay_status,
+                "cancellation_reason": bk.cancellation_reason or "",
+                "notes": bk.notes or "",
+            }
+        )
+
+    xlsx_bytes = generate_bookings_xlsx(
+        export_rows,
+        from_date=from_date,
+        to_date=to_date,
+        status_filter=_STATUS_LABELS.get(clean_status, clean_status) if clean_status else "All",
+        search_query=q.strip() if q and q.strip() else None,
+    )
+    if from_date and to_date:
+        filename = f"bookings-{from_date.strftime('%d-%m-%Y')}_to_{to_date.strftime('%d-%m-%Y')}.xlsx"
+    elif from_date:
+        filename = f"bookings-from-{from_date.strftime('%d-%m-%Y')}.xlsx"
+    elif to_date:
+        filename = f"bookings-up-to-{to_date.strftime('%d-%m-%Y')}.xlsx"
+    else:
+        filename = f"bookings-all-{today_ist().strftime('%d-%m-%Y')}.xlsx"
+
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/api/bookings/{booking_id}", response_model=BookingOut)
@@ -2018,12 +2206,43 @@ def cancel_booking(
     return _to_booking_out(_get_booking_or_404(db, booking.id))
 
 
-@router.delete("/api/bookings/{booking_id}", status_code=status.HTTP_405_METHOD_NOT_ALLOWED)
+@router.delete("/api/bookings/{booking_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_booking(
     booking_id: str,
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> Response:
-    raise HTTPException(
-        status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
-        detail="Hard deletion of bookings is disabled. Please cancel the booking with a reason instead.",
+    booking = _get_booking_or_404(db, booking_id)
+    if booking.status not in ("cancelled", "no_show"):
+        raise HTTPException(
+            status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
+            detail="Only cancelled or no-show bookings can be permanently deleted. Please cancel the booking first.",
+        )
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only an Admin can permanently delete cancelled or no-show bookings.",
+        )
+
+    details = {
+        "bookingCode": booking.booking_code,
+        "guestName": booking.guest.name if booking.guest else "",
+        "room": booking_room_numbers_label(booking),
+        "status": booking.status,
+        "cancellationReason": booking.cancellation_reason,
+        "invoiceNumber": booking.bill.invoice_number if booking.bill else None,
+        "checkInDate": booking.check_in_date.isoformat(),
+        "checkOutDate": booking.check_out_date.isoformat(),
+    }
+    write_audit_log(
+        db,
+        actor=current_user,
+        action="booking.deleted",
+        entity_type="booking",
+        entity_id=booking.id,
+        details=details,
     )
+    # Invoice number remains permanently registered in used_invoice_numbers so it is never recycled.
+    db.delete(booking)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

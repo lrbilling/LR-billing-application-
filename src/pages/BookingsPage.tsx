@@ -5,11 +5,13 @@ import {
   CalendarCheck,
   CalendarPlus,
   Check,
+  Download,
   Loader2,
   Plus,
   ReceiptText,
   Search,
   Settings2,
+  Trash2,
   UserCheck,
   Wallet,
   X,
@@ -98,6 +100,10 @@ export function BookingsPage() {
   const [cancellingBooking, setCancellingBooking] = useState<Booking | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelError, setCancelError] = useState<string | null>(null);
+
+  // Permanent delete modal (Admin, cancelled / no-show bookings)
+  const [deletingBooking, setDeletingBooking] = useState<Booking | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   // Admin booking sources modal
   const [sourcesModalOpen, setSourcesModalOpen] = useState(false);
@@ -284,6 +290,38 @@ export function BookingsPage() {
     }
   };
 
+  const confirmDelete = async () => {
+    if (!deletingBooking) return;
+    setBusyId(deletingBooking.id);
+    try {
+      await api.deleteBooking(deletingBooking.id);
+      showToast(`Deleted booking ${deletingBooking.bookingCode}.`, 'success');
+      setDeletingBooking(null);
+      await loadAll();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Delete failed.', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      await api.exportBookingsExcel({
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+        status: statusFilter !== 'all' ? statusFilter : undefined,
+        q: search.trim() || undefined,
+      });
+      showToast('Bookings Excel exported.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Export failed.', 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const openSourcesModal = () => {
     setDraftSources([...bookingSources]);
     setNewSourceName('');
@@ -389,6 +427,18 @@ export function BookingsPage() {
                   </Button>
                 )}
               </div>
+            </div>
+
+            <div className="flex shrink-0 items-end gap-2">
+              <Button
+                variant="secondary"
+                className="min-h-10"
+                isLoading={exporting}
+                onClick={() => void handleExportExcel()}
+              >
+                <Download className="h-4 w-4" />
+                Export Excel
+              </Button>
             </div>
           </div>
 
@@ -650,6 +700,17 @@ export function BookingsPage() {
                                 <Ban className="h-3.5 w-3.5" />
                               </Button>
                             )}
+                            {isAdmin && (bk.status === 'cancelled' || bk.status === 'no_show') && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setDeletingBooking(bk)}
+                                className="text-rose-600 hover:bg-rose-50"
+                                title="Delete booking permanently"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -658,26 +719,26 @@ export function BookingsPage() {
                 </tbody>
               </table>
             </div>
-            {(hiddenOlderCount > 0 || (!hasCustomRange && !search.trim())) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-                <span>
-                  {hasCustomRange
-                    ? `Showing ${filteredBookings.length} booking(s) for selected date range.`
-                    : search.trim()
-                      ? `Showing ${filteredBookings.length} matching booking(s).`
-                      : windowDays !== null
-                        ? `Showing active stays + last ${windowDays} days (${filteredBookings.length} shown${hiddenOlderCount > 0 ? `, ${hiddenOlderCount} older hidden` : ''}).`
-                        : `Showing all ${filteredBookings.length} booking records.`}
-                </span>
-                {hiddenOlderCount > 0 && (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => setWindowDays((prev) => (prev ?? 15) + 15)}
-                    >
-                      View More (+15 days)
-                    </Button>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+              <span>
+                {hasCustomRange
+                  ? `Showing ${filteredBookings.length} booking(s) for selected date range.`
+                  : search.trim()
+                    ? `Showing ${filteredBookings.length} matching booking(s).`
+                    : windowDays !== null
+                      ? `Showing active stays + last ${windowDays} days (${filteredBookings.length} shown${hiddenOlderCount > 0 ? `, ${hiddenOlderCount} older hidden` : ''}).`
+                      : `Showing all ${filteredBookings.length} booking records.`}
+              </span>
+              {!hasCustomRange && !search.trim() && windowDays !== null && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setWindowDays((prev) => (prev ?? 15) + 15)}
+                  >
+                    View More (+15 days)
+                  </Button>
+                  {hiddenOlderCount > 0 && (
                     <Button
                       size="sm"
                       variant="ghost"
@@ -685,10 +746,10 @@ export function BookingsPage() {
                     >
                       Show All ({filteredBookings.length + hiddenOlderCount})
                     </Button>
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
+                </div>
+              )}
+            </div>
           </Card>
         )}
       </section>
@@ -778,6 +839,47 @@ export function BookingsPage() {
             </Button>
             <Button variant="danger" isLoading={Boolean(busyId)} onClick={() => void confirmCancel()}>
               Cancel Booking
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Permanent Delete Confirmation Modal (Admin, cancelled / no-show) */}
+      <Modal
+        open={Boolean(deletingBooking)}
+        onClose={() => !busyId && setDeletingBooking(null)}
+        title={`Delete ${deletingBooking?.bookingCode ?? ''} permanently?`}
+        description="This removes the cancelled/no-show booking record from the database. Its invoice number (if any) will never be reused."
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          {deletingBooking && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+              <p className="font-semibold">
+                {deletingBooking.guestName} · Room {deletingBooking.roomNumber}
+              </p>
+              <p className="mt-0.5 tabular-nums text-rose-800">
+                {formatDateDDMMYYYY(deletingBooking.checkInDate)} →{' '}
+                {formatDateDDMMYYYY(deletingBooking.checkOutDate)} ·{' '}
+                {deletingBooking.status === 'no_show' ? 'No-show' : 'Cancelled'}
+              </p>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => setDeletingBooking(null)}
+              disabled={Boolean(busyId)}
+            >
+              Keep
+            </Button>
+            <Button
+              variant="danger"
+              isLoading={Boolean(busyId)}
+              onClick={() => void confirmDelete()}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete Permanently
             </Button>
           </div>
         </div>
@@ -1016,6 +1118,21 @@ export function BookingsPage() {
                     >
                       <Ban className="h-3.5 w-3.5" />
                       Cancel Booking
+                    </Button>
+                  )}
+                {isAdmin &&
+                  (detailTarget.status === 'cancelled' || detailTarget.status === 'no_show') && (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => {
+                        const target = detailTarget;
+                        setDetailTarget(null);
+                        setDeletingBooking(target);
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete Booking
                     </Button>
                   )}
                 <Button size="sm" variant="secondary" onClick={() => setDetailTarget(null)}>

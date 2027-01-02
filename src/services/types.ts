@@ -112,6 +112,13 @@ export interface ApiService {
     reason?: string,
   ): Promise<{ booking: Booking; bill: Bill }>;
   cancelBooking(bookingId: string, reason: string): Promise<Booking>;
+  deleteBooking(bookingId: string): Promise<void>;
+  exportBookingsExcel(params: {
+    fromDate?: string;
+    toDate?: string;
+    status?: string;
+    q?: string;
+  }): Promise<void>;
 
   // Bills
   getBills(): Promise<Bill[]>;

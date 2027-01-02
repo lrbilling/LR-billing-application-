@@ -494,6 +494,51 @@ export const httpAdapter: ApiService = {
     return normalizeBooking(raw);
   },
 
+  async deleteBooking(bookingId: string): Promise<void> {
+    await request<void>(`/api/bookings/${encodeURIComponent(bookingId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async exportBookingsExcel(params: {
+    fromDate?: string;
+    toDate?: string;
+    status?: string;
+    q?: string;
+  }): Promise<void> {
+    const sp = new URLSearchParams();
+    if (params.fromDate) sp.set('fromDate', params.fromDate);
+    if (params.toDate) sp.set('toDate', params.toDate);
+    if (params.status) sp.set('status', params.status);
+    if (params.q) sp.set('q', params.q);
+    const qs = sp.toString();
+    const res = await fetch(`${env.apiBaseUrl}/api/bookings/export${qs ? `?${qs}` : ''}`, {
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      let msg = `Export failed (${res.status})`;
+      try {
+        const body = (await res.json()) as { detail?: string };
+        if (body?.detail) msg = body.detail;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    const cd = res.headers.get('Content-Disposition') || '';
+    const match = /filename="?([^";]+)"?/i.exec(cd);
+    const filename = match?.[1] || 'bookings-export.xlsx';
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
   async getBills(): Promise<Bill[]> {
     const rows = await request<Bill[]>('/api/bills');
     return rows.map(normalizeBill);
