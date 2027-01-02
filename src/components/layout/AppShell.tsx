@@ -58,7 +58,7 @@ export function AppShell() {
 
       {/* Sidebar */}
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`no-print fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full'
         }`}
       >
@@ -82,7 +82,7 @@ export function AppShell() {
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1 p-3" aria-label="Main navigation">
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3" aria-label="Main navigation">
           {navItems
             .filter((item) => !item.adminOnly || isAdmin)
             .map(({ to, label, icon: Icon }) => (
