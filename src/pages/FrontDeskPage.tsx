@@ -1,25 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  BedDouble,
-  CalendarArrowDown,
-  CalendarArrowUp,
-  CalendarPlus,
-  CalendarRange,
-  Loader2,
-} from 'lucide-react';
+import { CalendarPlus, CalendarRange, Loader2 } from 'lucide-react';
 import { api } from '../services/api';
-import { useToast } from '../context/ToastContext';
 import {
   DEFAULT_BOOKING_SOURCES,
-  FLOOR_ORDER,
   type AppSettings,
   type Booking,
   type DayAvailability,
   type Room,
 } from '../types';
-import { formatINR } from '../utils/currency';
 import { addDaysISO, formatDateDDMMYYYY, getTodayIST } from '../utils/dates';
-import { CheckOutModal } from '../components/bookings/CheckOutModal';
 import { NewBookingChooserModal } from '../components/bookings/NewBookingChooserModal';
 import { ReservationModal } from '../components/bookings/ReservationModal';
 import { WalkInModal } from '../components/bookings/WalkInModal';
@@ -47,13 +36,12 @@ function diffDaysInclusive(startISO: string, endISO: string): number {
 }
 
 export function FrontDeskPage() {
-  const { showToast } = useToast();
   const todayIST = getTodayIST();
 
   // Inbuilt default: 10-day range starting today IST ([today, today + 9] inclusive)
   const [fromDate, setFromDate] = useState(todayIST);
   const [toDate, setToDate] = useState(addDaysISO(todayIST, 9));
-  // Active single day inside the range used to display the Occupied Rooms section below
+  // Selected day used as default check-in date when clicking New booking -> Reservation
   const [activeDay, setActiveDay] = useState(todayIST);
 
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -62,14 +50,11 @@ export function FrontDeskPage() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
 
   // Existing Reservation / Walk-in booking flow
   const [chooserOpen, setChooserOpen] = useState(false);
   const [reservationModalOpen, setReservationModalOpen] = useState(false);
   const [walkInModalOpen, setWalkInModalOpen] = useState(false);
-  const [checkInTarget, setCheckInTarget] = useState<Booking | null>(null);
-  const [checkOutTarget, setCheckOutTarget] = useState<Booking | null>(null);
 
   const bookingSources = useMemo(() => {
     const list = settings?.bookingSources;
@@ -260,72 +245,6 @@ export function FrontDeskPage() {
     return map;
   }, [rangeDays, bookings]);
 
-  // Today's arrivals and departures (always IST today)
-  const todayArrivals = useMemo(
-    () => bookings.filter((b) => b.status === 'reserved' && b.checkInDate === todayIST),
-    [bookings, todayIST],
-  );
-
-  const todayDepartures = useMemo(
-    () => bookings.filter((b) => b.status === 'checked_in' && b.checkOutDate === todayIST),
-    [bookings, todayIST],
-  );
-
-  // Occupied rooms for activeDay, grouped by actual DB floor
-  const occupiedByFloor = useMemo(() => {
-    const occupiedRooms: Array<{ room: Room; booking: Booking }> = [];
-    for (const room of rooms) {
-      const stay = bookings.find((bk) => {
-        if (bk.status !== 'checked_in') return false;
-        if (!(bk.checkInDate <= activeDay && bk.checkOutDate > activeDay)) return false;
-        return bk.roomIds.includes(room.id) || bk.roomId === room.id;
-      });
-      if (stay) {
-        occupiedRooms.push({ room, booking: stay });
-      }
-    }
-
-    const map = new Map<string, Array<{ room: Room; booking: Booking }>>();
-    for (const item of occupiedRooms) {
-      const floorName = item.room.floor || 'Unassigned floor';
-      const list = map.get(floorName) ?? [];
-      list.push(item);
-      map.set(floorName, list);
-    }
-
-    return {
-      totalOccupied: occupiedRooms.length,
-      groups: Array.from(map.entries()).sort((a, b) => {
-        const ia = FLOOR_ORDER.indexOf(a[0] as (typeof FLOOR_ORDER)[number]);
-        const ib = FLOOR_ORDER.indexOf(b[0] as (typeof FLOOR_ORDER)[number]);
-        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-      }),
-    };
-  }, [rooms, bookings, activeDay]);
-
-  const handleCheckIn = async (bk: Booking) => {
-    // Reservations always go through WalkInModal so room numbers are assigned only at check-in
-    if (bk.bookingMode === 'reservation' || bk.roomIds.length === 0) {
-      setCheckInTarget(bk);
-      setWalkInModalOpen(true);
-      return;
-    }
-    setBusyBookingId(bk.id);
-    try {
-      await api.checkInBooking(bk.id);
-      showToast(`Checked in ${bk.guestName}.`, 'success');
-      await loadData();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Check-in failed.', 'error');
-    } finally {
-      setBusyBookingId(null);
-    }
-  };
-
-  const handleCheckOut = (bk: Booking) => {
-    setCheckOutTarget(bk);
-  };
-
   const reservationDefaultCheckIn = activeDay >= todayIST ? activeDay : todayIST;
   const reservationDefaultCheckOut = addDaysISO(reservationDefaultCheckIn, 1);
 
@@ -338,7 +257,7 @@ export function FrontDeskPage() {
             Front Desk
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Range availability analysis (10-day default), arrivals, departures, and occupied rooms.
+            Range availability analysis (10-day default) and room counts.
           </p>
         </div>
 
@@ -490,7 +409,7 @@ export function FrontDeskPage() {
                 : `${rangeMeta.dayCount || spanDays}-Day Metadata & Outlook`}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Click any date row to view its checked-in occupied rooms below. Reserved and Available are counts only.
+              Click any date row to select it as the default check-in date for New booking. Reserved and Available are counts only.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
@@ -655,205 +574,12 @@ export function FrontDeskPage() {
         )}
       </Card>
 
-      {/* 3. Today's Arrivals & Departures (always IST today) */}
-      <section
-        aria-label="Today's arrivals and departures"
-        className="grid grid-cols-1 gap-5 lg:grid-cols-2"
-      >
-        {/* Today's Arrivals */}
-        <Card className="overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3.5">
-            <div className="flex items-center gap-2">
-              <CalendarArrowDown className="h-4 w-4 text-teal-700" />
-              <h2 className="text-sm font-bold text-slate-900">
-                Today&apos;s arrivals ({formatDateDDMMYYYY(todayIST)})
-              </h2>
-            </div>
-            <Badge tone="amber">{todayArrivals.length}</Badge>
-          </div>
-
-          {loading ? (
-            <div className="flex min-h-28 items-center justify-center p-6">
-              <Loader2 className="h-5 w-5 animate-spin text-teal-700" />
-            </div>
-          ) : todayArrivals.length === 0 ? (
-            <div className="p-6">
-              <EmptyState
-                icon={CalendarArrowDown}
-                title="No arrivals scheduled today"
-                description="Reservations checking in today will appear here."
-              />
-            </div>
-          ) : (
-            <ul className="divide-y divide-slate-100">
-              {todayArrivals.map((bk) => {
-                const count = Math.max(1, bk.numRooms || 1);
-                const agreed = bk.agreedTotal ?? 0;
-                const adv = bk.advanceTotal ?? 0;
-                const balance = Math.max(0, agreed - adv);
-                return (
-                  <li
-                    key={bk.id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <p className="font-semibold text-slate-900">{bk.guestName}</p>
-                      <p className="text-xs text-slate-500 tabular-nums">
-                        {bk.guestPhone} ·{' '}
-                        {bk.roomCounts && bk.roomCounts.length > 0
-                          ? bk.roomCounts.map((rc) => `${rc.count}× ${rc.roomType}`).join(', ')
-                          : `${count} × ${bk.roomType || '2 Bedroom'}`}
-                      </p>
-                      <p className="text-xs text-slate-600 tabular-nums">
-                        {formatDateDDMMYYYY(bk.checkInDate)} → {formatDateDDMMYYYY(bk.checkOutDate)}
-                        {agreed > 0 && (
-                          <>
-                            {' '}
-                            · Adv {formatINR(adv)} · Bal {formatINR(balance)}
-                          </>
-                        )}
-                      </p>
-                    </div>
-                    <Button
-                      size="sm"
-                      isLoading={busyBookingId === bk.id}
-                      onClick={() => void handleCheckIn(bk)}
-                    >
-                      Check in
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
-
-        {/* Today's Departures */}
-        <Card className="overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3.5">
-            <div className="flex items-center gap-2">
-              <CalendarArrowUp className="h-4 w-4 text-teal-700" />
-              <h2 className="text-sm font-bold text-slate-900">
-                Today&apos;s departures ({formatDateDDMMYYYY(todayIST)})
-              </h2>
-            </div>
-            <Badge tone="blue">{todayDepartures.length}</Badge>
-          </div>
-
-          {loading ? (
-            <div className="flex min-h-28 items-center justify-center p-6">
-              <Loader2 className="h-5 w-5 animate-spin text-teal-700" />
-            </div>
-          ) : todayDepartures.length === 0 ? (
-            <div className="p-6">
-              <EmptyState
-                icon={CalendarArrowUp}
-                title="No departures scheduled today"
-                description="Checked-in guests departing today will appear here."
-              />
-            </div>
-          ) : (
-            <ul className="divide-y divide-slate-100">
-              {todayDepartures.map((bk) => (
-                <li
-                  key={bk.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <p className="font-semibold text-slate-900">{bk.guestName}</p>
-                    <p className="text-xs text-slate-500 tabular-nums">
-                      Room {bk.roomNumber} · {bk.guestPhone}
-                    </p>
-                    <p className="text-xs text-slate-600 tabular-nums">
-                      Check-out: {formatDateDDMMYYYY(bk.checkOutDate)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      isLoading={busyBookingId === bk.id}
-                      onClick={() => void handleCheckOut(bk)}
-                    >
-                      Check out
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </section>
-
-      {/* 4. Occupied Rooms, Grouped by Floor (for clicked/active day in the range) */}
-      <section aria-label="Occupied rooms by floor" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-bold text-slate-900">
-            Occupied rooms ({occupiedByFloor.totalOccupied}) · {formatDateDDMMYYYY(activeDay)}
-          </h2>
-          <p className="text-xs text-slate-500">
-            Click a row in the metadata table above to change this date. Available and reserved are shown as counts only.
-          </p>
-        </div>
-
-        {loading ? (
-          <Card className="flex min-h-40 items-center justify-center p-8">
-            <Loader2 className="h-5 w-5 animate-spin text-teal-700" />
-          </Card>
-        ) : occupiedByFloor.groups.length === 0 ? (
-          <Card className="p-8">
-            <EmptyState
-              icon={BedDouble}
-              title={`No occupied rooms on ${formatDateDDMMYYYY(activeDay)}`}
-              description="Only rooms with checked-in guests are listed here."
-            />
-          </Card>
-        ) : (
-          <div className="space-y-5">
-            {occupiedByFloor.groups.map(([floorName, items]) => (
-              <div key={floorName} className="space-y-3">
-                <h3 className="text-sm font-bold tracking-wide text-slate-700 uppercase">
-                  {floorName} ({items.length})
-                </h3>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {items.map(({ room, booking }) => (
-                    <Card
-                      key={room.id}
-                      className="flex flex-col justify-between border-t-4 border-t-rose-600 p-5"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-medium text-slate-500">{room.type}</p>
-                          <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900">
-                            Room {room.number}
-                          </p>
-                        </div>
-                        <Badge tone="rose">Occupied</Badge>
-                      </div>
-
-                      <div className="mt-4 rounded-xl bg-rose-50/70 px-3.5 py-3 ring-1 ring-rose-200/70">
-                        <p className="text-sm font-bold text-rose-950">{booking.guestName}</p>
-                        <p className="mt-1 text-xs font-semibold tabular-nums text-rose-700">
-                          Check-out: {formatDateDDMMYYYY(booking.checkOutDate)}
-                        </p>
-                      </div>
-                    </Card>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
       {/* Shared Reservation / Walk-in Chooser Pop-up */}
       <NewBookingChooserModal
         open={chooserOpen}
         onClose={() => setChooserOpen(false)}
         onChooseReservation={() => setReservationModalOpen(true)}
-        onChooseWalkIn={() => {
-          setCheckInTarget(null);
-          setWalkInModalOpen(true);
-        }}
+        onChooseWalkIn={() => setWalkInModalOpen(true)}
       />
 
       {/* Existing Reservation Form */}
@@ -865,24 +591,15 @@ export function FrontDeskPage() {
         initialCheckOut={reservationDefaultCheckOut}
       />
 
-      {/* Existing Walk-in / Check-in Form (preserves ID autofill, Gender, NC, multi-room, rate override) */}
+      {/* Existing Walk-in Form (preserves ID autofill, Gender, NC, multi-room, rate override) */}
       <WalkInModal
         open={walkInModalOpen}
-        onClose={() => {
-          setWalkInModalOpen(false);
-          setCheckInTarget(null);
-        }}
+        onClose={() => setWalkInModalOpen(false)}
         onSaved={() => void loadData()}
         bookingSources={bookingSources}
         defaultTaxRate={settings?.defaultTaxRate}
-        checkInReservation={checkInTarget}
-        initialCheckIn={checkInTarget ? undefined : todayIST}
-        initialCheckOut={checkInTarget ? undefined : addDaysISO(todayIST, 1)}
-      />
-      <CheckOutModal
-        booking={checkOutTarget}
-        onClose={() => setCheckOutTarget(null)}
-        onCheckedOut={() => void loadData()}
+        initialCheckIn={todayIST}
+        initialCheckOut={addDaysISO(todayIST, 1)}
       />
     </div>
   );
