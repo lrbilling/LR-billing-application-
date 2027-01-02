@@ -15,7 +15,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import extract, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
@@ -212,7 +212,10 @@ def _serialize_expense(exp: Expense) -> dict:
         rooms_list.append({"id": exp.room.id, "number": exp.room.number, "type": exp.room.type})
 
     current_receipts = [r for r in (exp.receipts or []) if r.is_current and r.removed_at is None]
-    fixed_meta = json.loads(exp.fixed_asset_details_json) if exp.fixed_asset_details_json else None
+    try:
+        fixed_meta = json.loads(exp.fixed_asset_details_json) if exp.fixed_asset_details_json else None
+    except (ValueError, TypeError):
+        fixed_meta = None
 
     return {
         "id": exp.id,
@@ -397,9 +400,9 @@ def _query_filtered_expenses(
     if endDate:
         stmt = stmt.where(Expense.expense_date <= endDate)
     if year:
-        stmt = stmt.where(func.strftime("%Y", Expense.expense_date) == f"{year:04d}")
+        stmt = stmt.where(extract("year", Expense.expense_date) == year)
     if month:
-        stmt = stmt.where(func.strftime("%m", Expense.expense_date) == f"{month:02d}")
+        stmt = stmt.where(extract("month", Expense.expense_date) == month)
     if categoryId:
         stmt = stmt.where(Expense.category_id == categoryId)
     if roomScope:

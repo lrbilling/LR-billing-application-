@@ -237,3 +237,53 @@ def test_expenses_phase1_admin_and_staff_permissions(
     assert resub.status_code == 200
     assert resub.json()["verificationStatus"] == "pending"
     assert resub.json()["returnReason"] is None
+
+
+def test_expenses_year_month_filter_postgres_portable(client: TestClient, db_session: Session) -> None:
+    """Year/month filters must use SQLAlchemy extract() (not SQLite-only func.strftime)."""
+    seed_real_rooms(db_session)
+    seed_expense_categories(db_session, apply_default_permissions=True)
+
+    cats = client.get("/api/expenses/categories").json()
+    cat_id = cats[0]["id"]
+    today = today_ist()
+    other_year = today.year - 1
+
+    r1 = client.post(
+        "/api/expenses",
+        json={
+            "expenseDate": today.isoformat(),
+            "categoryId": cat_id,
+            "description": "Current month expense",
+            "amount": 500,
+        },
+    )
+    assert r1.status_code == 201, r1.text
+    r2 = client.post(
+        "/api/expenses",
+        json={
+            "expenseDate": f"{other_year:04d}-01-15",
+            "categoryId": cat_id,
+            "description": "Previous year expense",
+            "amount": 750,
+        },
+    )
+    assert r2.status_code == 201, r2.text
+
+    # List, summary, and Excel export with year & month filters all succeed and filter accurately
+    listed = client.get(f"/api/expenses?year={today.year}&month={today.month}")
+    assert listed.status_code == 200, listed.text
+    assert [e["description"] for e in listed.json()] == ["Current month expense"]
+
+    summary = client.get(f"/api/expenses/summary?year={today.year}&month={today.month}")
+    assert summary.status_code == 200, summary.text
+    assert summary.json()["count"] == 1
+    assert summary.json()["totalAmount"] == "500.00"
+
+    export = client.get(f"/api/expenses/export?year={today.year}&month={today.month}")
+    assert export.status_code == 200, export.text
+    assert export.content[:2] == b"PK"
+
+    prev_only = client.get(f"/api/expenses?year={other_year}&month=1")
+    assert prev_only.status_code == 200, prev_only.text
+    assert [e["description"] for e in prev_only.json()] == ["Previous year expense"]
