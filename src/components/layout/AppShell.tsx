@@ -151,9 +151,6 @@ export function AppShell() {
 
           <div className="flex items-center gap-2.5">
             <NotificationBell />
-            <Badge tone="slate" className="hidden sm:inline-flex">
-              INR (₹)
-            </Badge>
             <Badge tone={isAdmin ? 'teal' : 'blue'}>
               {isAdmin ? 'Admin Mode' : 'Staff Mode'}
             </Badge>

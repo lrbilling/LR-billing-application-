@@ -496,6 +496,10 @@ export function WalkInModal({
       setError('Select at least one free room.');
       return;
     }
+    if (!idChecked) {
+      setError('Please check the guest ID and tick "ID checked at front desk" before confirming.');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -1126,15 +1130,25 @@ export function WalkInModal({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 transition ${
+            idChecked
+              ? 'border-emerald-300 bg-emerald-50/50'
+              : 'border-amber-300 bg-amber-50/50'
+          }`}
+        >
           <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-800">
             <input
               type="checkbox"
               checked={idChecked}
               onChange={(e) => setIdChecked(e.target.checked)}
+              required
               className="h-4 w-4 rounded accent-teal-700"
             />
-            ID checked at front desk (visual only)
+            <span>
+              ID checked at front desk (visual only)
+              <span className="ml-0.5 text-rose-600">*</span>
+            </span>
           </label>
           <div className="text-right text-xs tabular-nums">
             <span className="text-slate-500">
